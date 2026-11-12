@@ -30,10 +30,10 @@ const (
 	imageBytes  = 16 << 20
 	imagePixels = 32 << 20
 	thumbSize   = 512
-	// maxPreviews is how many previews stay cached, maxQueued how many wait
-	// to be read.
-	maxPreviews = 128
-	maxQueued   = 64
+	// maxPreviewBytes is about the most the previews hold beyond those the
+	// last build shows; maxQueued is how many previews wait to be read.
+	maxPreviewBytes = 32 << 20
+	maxQueued       = 64
 	// sniff is how much of a file tells it is binary, as fs.Read's.
 	sniff = 8000
 )
@@ -51,14 +51,16 @@ type previewKey struct {
 
 // preview is what a card shows of an entry: text holds the Markdown its
 // sheet lays out (a note's start, or a file's first lines as a fenced
-// block), summary the line under its name; a folder's count and first
-// names stand for its entries.
+// block), summary the line under its name, a folder's count and names its
+// entries; bytes is about what it holds, used the last build to show it.
 type preview struct {
 	text    string
 	summary string
 	img     ui.ImageSource
 	count   int
 	names   []string
+	bytes   int
+	used    int
 }
 
 // waiting is an entry whose preview waits to be read, and the build of the
@@ -77,7 +79,7 @@ type previews struct {
 	fs     fsplugin.FS
 	post   func(func())
 	cache  map[previewKey]*preview
-	kept   []previewKey
+	held   int
 	queue  []waiting
 	queued map[previewKey]bool
 	build  int
@@ -96,6 +98,7 @@ func (pv *previews) begin() { pv.build++ }
 func (pv *previews) get(e fsplugin.Entry) *preview {
 	k := keyOf(e)
 	if p, ok := pv.cache[k]; ok {
+		p.used = pv.build
 		return p
 	}
 	if i := slices.IndexFunc(pv.queue, func(w waiting) bool { return keyOf(w.e) == k }); i >= 0 {
@@ -128,18 +131,16 @@ func (pv *previews) next() {
 	pv.busy = true
 	go func() {
 		start := time.Now()
-		p := pv.read(e)
+		p := weigh(pv.read(e))
 		pv.post(func() {
 			debugf("folder: previewed %s in %s", e.Path, time.Since(start))
 			k := keyOf(e)
 			delete(pv.queued, k)
 			pv.busy = false
+			p.used = pv.build
 			pv.cache[k] = p
-			pv.kept = append(pv.kept, k)
-			if len(pv.kept) > maxPreviews {
-				delete(pv.cache, pv.kept[0])
-				pv.kept = pv.kept[1:]
-			}
+			pv.held += p.bytes
+			pv.evict()
 			pv.next()
 		})
 	}()
@@ -155,6 +156,23 @@ func (pv *previews) pick(latest bool) int {
 		}
 	}
 	return i
+}
+
+func (pv *previews) evict() {
+	for pv.held > maxPreviewBytes {
+		var old previewKey
+		oldest := pv.build
+		for k, p := range pv.cache {
+			if p.used < oldest {
+				old, oldest = k, p.used
+			}
+		}
+		if oldest == pv.build {
+			return
+		}
+		pv.held -= pv.cache[old].bytes
+		delete(pv.cache, old)
+	}
 }
 
 // read reads e's preview: at most headBytes of a text file, a folder's
@@ -200,16 +218,25 @@ func (pv *previews) image(e fsplugin.Entry, svg bool) *preview {
 		if err != nil {
 			return &preview{summary: textdoc.Size(e.Size)}
 		}
-		return &preview{img: img, summary: textdoc.Size(e.Size)}
+		return &preview{img: img, summary: textdoc.Size(e.Size), bytes: len(data)}
 	}
 	img, size, err := thumbnail(data)
 	if err != nil {
 		return &preview{summary: textdoc.Size(e.Size)}
 	}
-	return &preview{img: img, summary: fmt.Sprintf("%d × %d", size.X, size.Y)}
+	w, h := ui.ImageSize(img)
+	return &preview{img: img, summary: fmt.Sprintf("%d × %d", size.X, size.Y), bytes: 4 * int(w) * int(h)}
 }
 
 func keyOf(e fsplugin.Entry) previewKey { return previewKey{e.Path, e.ModTime} }
+
+func weigh(p *preview) *preview {
+	p.bytes += len(p.text) + len(p.summary)
+	for _, n := range p.names {
+		p.bytes += len(n)
+	}
+	return p
+}
 
 // thumbnail decodes a bitmap no larger than imagePixels and shrinks it to
 // thumbSize on its longest side; size is its own.
