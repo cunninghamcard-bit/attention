@@ -103,6 +103,8 @@ type tabs interface {
 	Open(path string, nav *tabtypes.Nav, newTab bool)
 }
 
+type tocKey struct{ version, headings, words int }
+
 // Pane is the panel's state, on the main thread only.
 type Pane struct {
 	ctx  context.Context
@@ -115,6 +117,7 @@ type Pane struct {
 	tab      int    // the active tab last seen
 	want     string // the active path last seen
 	path     string // the path the headings are for
+	version  int
 	seq      int
 	cancel   context.CancelFunc
 	loading  bool
@@ -125,10 +128,10 @@ type Pane struct {
 // sync starts a fetch when the active path moved. Called from View.
 func (p *Pane) sync() {
 	path := ""
-	p.tab = 0
+	p.tab, p.version = 0, 0
 	if p.ws != nil {
 		if info, ok := p.ws.ActiveTab(); ok {
-			path, p.tab = info.Path, info.ID
+			path, p.tab, p.version = info.Path, info.ID, info.Version
 		}
 	}
 	if path == p.want {
@@ -216,10 +219,10 @@ func (p *Pane) view(c *ui.Context, _ slots.PanelProps) {
 	})
 }
 
-// toc is the reading view's outline: ACard's table of contents, keyed by
-// the tab so that what it keeps of the reading stays with it. Levels count
-// from the shallowest heading; ACard draws three, so deeper ones share the
-// third. Per frame it makes an item per heading.
+// toc is the reading view's outline: ACard's tocprogress, keyed by the tab.
+// Levels count from the shallowest heading, deeper ones sharing the third.
+// tocprogress draws from the frame before and asks for none, so a view new
+// to it gets one more frame. Per frame it makes an item per heading.
 func (p *Pane) toc(c *ui.Context, r markdownui.Reading) {
 	if len(r.Headings) == 0 {
 		ui.Text(c, "No headings found").TextColor(c.Theme().TextMuted).Padding(12)
@@ -234,7 +237,13 @@ func (p *Pane) toc(c *ui.Context, r markdownui.Reading) {
 		items[i] = tocprogress.TocProgressItem{ID: strconv.Itoa(i), Label: h.Text, Level: min(3, h.Level-top+1), Ref: h.Ref}
 	}
 	ui.Scroll(c).Grow(1).Fill().Children(func() {
-		ui.Column(c).Key(p.tab).FillWidth().Padding(4).Children(func() {
+		col := ui.Column(c).Key(p.tab).FillWidth().Padding(4)
+		shown := ui.Local(col, "shown", func() tocKey { return tocKey{} })
+		if k := (tocKey{p.version, len(r.Headings), r.Words}); k != *shown {
+			*shown = k
+			c.AnimationFrame()
+		}
+		col.Children(func() {
 			// The panel's header names it.
 			tocprogress.TocProgress(c, nil, tocprogress.TocProgressProps{Items: items, Scroll: r.Scroll, Title: new(""), WordCount: r.Words})
 		})
