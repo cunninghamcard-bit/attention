@@ -126,6 +126,9 @@ type Pages struct {
 	pv    *previews
 	md    markdown.Options
 	fits  map[fitKey]string
+	// borders draws the breadcrumb's separators, which are borders the
+	// app's tokens clear.
+	borders appearance.Borders
 }
 
 // New makes the folder pages; post runs a function on the main thread.

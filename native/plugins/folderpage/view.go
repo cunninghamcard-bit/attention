@@ -96,7 +96,9 @@ func (ps *Pages) bar(c *ui.Context, pg *page) {
 	tok := tokens.TokensOf(c)
 	ui.Row(c).AlignItems(ui.Center).Gap(tok.Space3).Padding(tok.Space4, tok.Space4, tok.Space2, tok.Space6).Children(func() {
 		ui.Row(c).Grow(1).MinWidth(0).Children(func() {
-			breadcrumb.Breadcrumb(c, breadcrumb.BreadcrumbProps{Items: ps.crumbs(pg), Label: "Folder path"})
+			ps.borders.View(c, func() {
+				breadcrumb.Breadcrumb(c, breadcrumb.BreadcrumbProps{Items: ps.crumbs(pg), Label: "Folder path"})
+			})
 		})
 		ps.sortButton(c)
 		segmentedcontrol.SegmentedControl(c, &ps.view, segmentedcontrol.SegmentedControlProps{Label: "View",
