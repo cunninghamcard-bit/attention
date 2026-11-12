@@ -126,7 +126,7 @@ var Plugin = rutis.Define(rutis.Plugin[struct{}]{
 		})
 		reveal := func() { lyt.RevealPanel(PanelID) }
 		offSection := sl.RegisterSettingsSection(slots.SettingsSection{ID: "file", Title: "Files and links", Icon: auiicon.Must("folder-cog"), Order: 10,
-			Keywords: []string{"Folders", "mount"},
+			Keywords: []string{"Projects", "mount"},
 			View:     func(c *ui.Context) { tr.folders(c, project.RemoveMount) }})
 		offCmd := act.Add(actions.Command{ID: "file-explorer:open", Title: "Open file explorer", Main: reveal, Run: func(ctx context.Context, _ actions.Args) (string, error) {
 			return shell.OnMain(ctx, sh, func() (string, error) { reveal(); return "", nil })
@@ -506,14 +506,14 @@ func (tr *Tree) view(c *ui.Context) {
 }
 
 // folders is the Files and links tab (FilesSettingTab), which holds only
-// the folders in the workspace: the mounts, each removable, and
+// the projects: the mounts, each removable, and
 // Add project… (workspace:add-folder). The tree follows the project's
 // mounts-changed event.
 func (tr *Tree) folders(c *ui.Context, remove func(context.Context, string) error) {
 	t := c.Theme()
-	aui.SettingsSection(c, "Folders in the workspace", func() {
+	aui.SettingsSection(c, "Projects", func() {
 		if len(tr.mounts) == 0 {
-			ui.Text(c, "No folders").FontSize(12).TextColor(t.TextMuted)
+			ui.Text(c, "No projects").FontSize(12).TextColor(t.TextMuted)
 		}
 		for _, m := range tr.mounts {
 			id := m.ID

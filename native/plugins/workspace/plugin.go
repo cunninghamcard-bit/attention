@@ -282,7 +282,7 @@ func (ws *Workspace) commands() []actions.Command {
 		ui("workspace:close-tab-group", "Close tab group", "", ws.closeTabGroup),
 		ui("workspace:close-others-tab-group", "Close others in tab group", "", ws.closeOthersInGroup),
 		{ID: "workspace:add-folder", Title: "Add project…", Run: func(ctx context.Context, _ actions.Args) (string, error) {
-			dirs, err := ws.sh.OpenDialog(mygo.OpenDialogOptions{Title: "Add Folder to Project", Directory: true})
+			dirs, err := ws.sh.OpenDialog(mygo.OpenDialogOptions{Title: "Add project", Directory: true})
 			if err != nil || len(dirs) == 0 {
 				return "", err
 			}
