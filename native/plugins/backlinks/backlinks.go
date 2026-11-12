@@ -13,10 +13,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"sort"
+	"slices"
 	"strconv"
 
 	"github.com/arcships/rutis/go/rutis"
+	"github.com/cunninghamcard-bit/acard-ui/components/emptystate"
 	"github.com/cunninghamcard-bit/acard-ui/components/tooltip"
 	"github.com/cunninghamcard-bit/acard-ui/icon"
 	"github.com/egoist/mygo/ui"
@@ -126,7 +127,7 @@ func (p *Pane) state() json.RawMessage {
 			collapsed = append(collapsed, path)
 		}
 	}
-	sort.Strings(collapsed)
+	slices.Sort(collapsed)
 	data, _ := json.Marshal(savedState{Collapsed: collapsed})
 	return data
 }
@@ -247,7 +248,10 @@ func (p *Pane) view(c *ui.Context, _ slots.PanelProps) {
 			return
 		}
 		if len(p.results) == 0 {
-			ui.Text(c, "No backlinks found.").TextColor(t.TextMuted).Padding(12)
+			emptystate.EmptyState(c, emptystate.EmptyStateProps{
+				Title: "No backlinks", Description: "Notes that link to this one show up here.", Label: "No backlinks",
+				Icon: func() ui.Element { return ui.Icon(c, icon.Link.Stroke(1.75)).Size(20, 20) }, IconKey: "link",
+			})
 			return
 		}
 		n := p.mentionCount()
