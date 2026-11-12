@@ -25,6 +25,7 @@ import (
 	"github.com/cunninghamcard-bit/attention/native/plugins/markdownui"
 	"github.com/cunninghamcard-bit/attention/native/plugins/shell"
 	"github.com/cunninghamcard-bit/attention/native/plugins/slots"
+	"github.com/cunninghamcard-bit/attention/native/plugins/tabtypes"
 	"github.com/cunninghamcard-bit/attention/native/plugins/workspace"
 	aui "github.com/cunninghamcard-bit/attention/native/ui"
 )
@@ -68,7 +69,7 @@ var Plugin = rutis.Define(rutis.Plugin[struct{}]{
 			return err
 		}
 		ctx, cancel := context.WithCancel(context.Background())
-		p := &Pane{ctx: ctx, sh: sh, ws: ws, idx: idx, reading: func(id int) (markdownui.Reading, bool) {
+		p := &Pane{ctx: ctx, post: sh.Update, ws: ws, idx: idx, reading: func(id int) (markdownui.Reading, bool) {
 			var v *markdownui.Viewer
 			if ok, _ := rctx.Get(markdownui.Service, &v); !ok || v == nil {
 				return markdownui.Reading{}, false
@@ -97,12 +98,17 @@ var Plugin = rutis.Define(rutis.Plugin[struct{}]{
 	},
 })
 
+type tabs interface {
+	ActiveTab() (tabtypes.Info, bool)
+	Open(path string, nav *tabtypes.Nav, newTab bool)
+}
+
 // Pane is the panel's state, on the main thread only.
 type Pane struct {
-	ctx context.Context
-	sh  *shell.Shell
-	ws  *workspace.Workspace
-	idx indexplugin.Index
+	ctx  context.Context
+	post func(func())
+	ws   tabs
+	idx  indexplugin.Index
 	// reading is tab id's markdown reading view, false for none.
 	reading func(id int) (markdownui.Reading, bool)
 
@@ -151,7 +157,7 @@ func (p *Pane) fetch() {
 	p.loading = true
 	go func() {
 		hs, err := p.idx.Headings(ctx, path)
-		p.sh.Update(func() {
+		p.post(func() {
 			if seq != p.seq {
 				return
 			}

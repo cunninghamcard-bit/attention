@@ -28,6 +28,7 @@ import (
 	"github.com/cunninghamcard-bit/attention/native/plugins/layout"
 	"github.com/cunninghamcard-bit/attention/native/plugins/shell"
 	"github.com/cunninghamcard-bit/attention/native/plugins/slots"
+	"github.com/cunninghamcard-bit/attention/native/plugins/tabtypes"
 	"github.com/cunninghamcard-bit/attention/native/plugins/workspace"
 	aui "github.com/cunninghamcard-bit/attention/native/ui"
 )
@@ -77,7 +78,7 @@ var Plugin = rutis.Define(rutis.Plugin[struct{}]{
 			return err
 		}
 		ctx, cancel := context.WithCancel(context.Background())
-		p := &Pane{app: app, ctx: ctx, sh: sh, ws: ws, idx: idx, collapsed: map[string]bool{}}
+		p := &Pane{app: app, ctx: ctx, post: sh.Update, ws: ws, idx: idx, collapsed: map[string]bool{}}
 		off := sl.RegisterPanel(slots.Panel{
 			ID: PanelID, Title: "Backlinks", Icon: icon.Link.SVG(), Dock: slots.Context, Order: 2,
 			View: p.view, State: p.state, Restore: p.restore,
@@ -100,13 +101,19 @@ var Plugin = rutis.Define(rutis.Plugin[struct{}]{
 	},
 })
 
+type tabs interface {
+	ActiveTab() (tabtypes.Info, bool)
+	Open(path string, nav *tabtypes.Nav, newTab bool)
+	OpenResource(address string, o workspace.OpenOptions) error
+}
+
 // Pane is the panel's state, on the main thread only.
 type Pane struct {
-	app *appearance.Appearance
-	ctx context.Context
-	sh  *shell.Shell
-	ws  *workspace.Workspace
-	idx indexplugin.Index
+	app  *appearance.Appearance
+	ctx  context.Context
+	post func(func())
+	ws   tabs
+	idx  indexplugin.Index
 
 	want      string // the active path, or web page's URL, last seen
 	web       bool   // want is a URL
@@ -186,7 +193,7 @@ func (p *Pane) fetch() {
 			backlinks = p.idx.URLBacklinks
 		}
 		res, err := backlinks(ctx, path)
-		p.sh.Update(func() {
+		p.post(func() {
 			if seq != p.seq {
 				return
 			}
