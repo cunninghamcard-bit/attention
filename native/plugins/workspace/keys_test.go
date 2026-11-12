@@ -3,6 +3,7 @@ package workspace
 import (
 	"context"
 	"os"
+	"slices"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -20,6 +21,7 @@ import (
 	"github.com/cunninghamcard-bit/attention/native/plugins/shortcuts"
 	"github.com/cunninghamcard-bit/attention/native/plugins/slots"
 	"github.com/cunninghamcard-bit/attention/native/plugins/switcher"
+	"github.com/cunninghamcard-bit/attention/native/plugins/tabtypes"
 )
 
 // testPalette, testLayout and testSlots are testWorkspace's palette, layout and slots.
@@ -76,6 +78,26 @@ func TestCloseAndUndoClose(t *testing.T) {
 	press(tt, ui.Cmd, ui.Key9)
 	if ws.activeTab().displayText() != "beta" {
 		t.Fatalf("Ctrl 9 activated %q", ws.activeTab().displayText())
+	}
+}
+
+func TestUndoCloseReopensATabOfItsKind(t *testing.T) {
+	ws, tt := testWorkspace(t)
+	t.Cleanup(ws.tabTypes.Register(tabtypes.TabType{ID: "folder-page", Kind: "folder", Priority: tabtypes.Builtin,
+		CanOpen: func(string) bool { return true },
+		Body:    func(*ui.Context, tabtypes.Props) {},
+	}))
+	if _, err := ws.openResource(fsplugin.AddressFor("m", "docs"), OpenOptions{Kind: "folder"}); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	press(tt, ui.Cmd, ui.KeyW)
+	press(tt, ui.Cmd|ui.Shift, ui.KeyT)
+	if got := tabs(ws); len(got) != 1 || got[0] != "folder:docs" {
+		t.Fatalf("after Ctrl Shift T: %v", got)
+	}
+	if slices.Contains(ws.RecentFiles(), "/m/docs") {
+		t.Fatalf("recent files = %v", ws.RecentFiles())
 	}
 }
 

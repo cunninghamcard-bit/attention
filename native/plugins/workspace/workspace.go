@@ -64,7 +64,7 @@ type Workspace struct {
 	renameDraft string
 
 	nextTab int
-	closed  []string // recently closed files, newest last
+	closed  []histState // recently closed tabs, newest last
 	// closedTabs are the keys of the closes the undo toast offers back,
 	// the newest last; closedSeq is the last key given, closeToast the
 	// toast's commands, cardsBox where the cards were last frame
@@ -464,7 +464,9 @@ func (ws *Workspace) show(t *tab, st histState) {
 	}
 	if !t.page() {
 		t.hold = ws.res.Hold(st.address)
-		ws.noteRecentFile(st.path)
+		if tt, ok := ws.tabTypes.Get(t.typeID); !ok || len(tt.Patterns) > 0 {
+			ws.noteRecentFile(st.path)
+		}
 	}
 	ws.changed()
 }
@@ -540,7 +542,7 @@ func (ws *Workspace) closeTab(p *pane, i int) {
 		if t.hold != nil {
 			t.hold()
 		}
-		ws.closed = append(ws.closed, t.entry())
+		ws.closed = append(ws.closed, t.state())
 		if len(ws.closed) > maxClosed {
 			ws.closed = ws.closed[len(ws.closed)-maxClosed:]
 		}
@@ -696,9 +698,13 @@ func (ws *Workspace) place(t *tab) {
 // undoClose reopens the most recently closed file.
 func (ws *Workspace) undoClose() {
 	if n := len(ws.closed); n > 0 {
-		entry := ws.closed[n-1]
+		st := ws.closed[n-1]
 		ws.closed = ws.closed[:n-1]
-		ws.openEntry(entry)
+		if st.kind == "" || st.path == "" {
+			ws.openEntry(cmp.Or(st.path, st.address))
+			return
+		}
+		_, _ = ws.openAddress(ws.addressOf(st.path), st.path, OpenOptions{Kind: st.kind, NewTab: true})
 	}
 }
 
