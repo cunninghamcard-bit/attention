@@ -253,7 +253,11 @@ func (ws *Workspace) commands() []actions.Command {
 		// the command; the rest are the reader's own.
 		ui("workspace:close", "Close current tab", "Ctrl W", ws.closeActiveTab),
 		ui("workspace:new-tab", "Open new tab", "", ws.newTab),
-		ui("workspace:undo-close-pane", "Undo close tab", "Ctrl Shift T", ws.undoClose),
+		ui("workspace:undo-close-pane", "Undo close tab", "Ctrl Shift T", func() {
+			// It reopens the toast's newest tab, so the toast's batch ends.
+			ws.closeToast.Commit()
+			ws.undoClose()
+		}),
 		ui("workspace:next-tab", "Go to next tab", "Control Tab, Ctrl Shift ], Control PageDown", func() { ws.cycleTab(1) }),
 		ui("workspace:previous-tab", "Go to previous tab", "Control Shift Tab, Ctrl Shift [, Control PageUp", func() { ws.cycleTab(-1) }),
 		ui("workspace:goto-last-tab", "Go to last tab", "Ctrl 9", func() { ws.gotoTab(0) }),
@@ -426,6 +430,7 @@ func Register(ws *Workspace) (off func()) {
 		ws.sl.SetChrome(slots.Chrome{Nav: ws.headNav, Bar: ws.addressBar, Status: ws.tabStatus, Tint: ws.tint}),
 		ws.sl.RegisterPanel(slots.Panel{ID: TabsPanelID, Title: "Tabs", Icon: icon.Files.SVG(), Dock: slots.Sidebar,
 			Order: -10, View: ws.tabsPanel}),
+		ws.sl.RegisterOverlay(slots.Overlay{ID: closeToastID, Order: -1, View: ws.closeToastView}),
 		ws.sl.RegisterPaletteSource(ws.tabsSource()),
 		ws.act.SetActiveFile(func(ctx context.Context) (string, error) {
 			if ws.sh.Window() == nil {

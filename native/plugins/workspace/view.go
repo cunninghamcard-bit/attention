@@ -23,7 +23,8 @@ import (
 func (ws *Workspace) view(c *ui.Context) {
 	ws.flush()
 	ws.reclaim()
-	ui.Column(c).Grow(1).Fill().MinWidth(0).MinHeight(0).Children(func() { ws.splitView(c, ws.root) })
+	cards := ui.Column(c).Grow(1).Fill().MinWidth(0).MinHeight(0).Children(func() { ws.splitView(c, ws.root) })
+	ws.cardsBox = cards.LayoutBounds()
 	ws.focusPressed()
 }
 

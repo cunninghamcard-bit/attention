@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 
+	"github.com/cunninghamcard-bit/acard-ui/components/undotoast"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/cunninghamcard-bit/attention/native/plugins/actions"
@@ -64,6 +65,14 @@ type Workspace struct {
 
 	nextTab int
 	closed  []string // recently closed files, newest last
+	// closedTabs are the keys of the closes the undo toast offers back,
+	// the newest last; closedSeq is the last key given, closeToast the
+	// toast's commands, cardsBox where the cards were last frame
+	// (closetoast.go).
+	closedTabs []string
+	closedSeq  int
+	closeToast undotoast.UndoToastHandle
+	cardsBox   ui.Rect
 	// recentFiles are the files opened last, newest first: the quick
 	// switcher's recent list (Workspace.RecentFiles).
 	recentFiles []string
@@ -545,11 +554,16 @@ func (ws *Workspace) closeTab(p *pane, i int) {
 	if len(p.tabs) == 0 {
 		if it := rootOf(p.node); !t.empty && ws.isPinned(it) {
 			p.parked = &parked{entry: t.entry(), title: t.title}
+			// Undo close tab now reopens this tab first, so the toast's batch ends.
+			ws.closeToast.Commit()
 			if it == ws.root && !slices.ContainsFunc(it.groups(nil), func(g *pane) bool { return len(g.tabs) > 0 }) {
 				ws.selectItem(ws.fallback())
 			}
 		} else {
 			ws.removeGroup(p)
+			if !t.empty {
+				ws.offerUndo()
+			}
 		}
 	}
 	ws.changed()
