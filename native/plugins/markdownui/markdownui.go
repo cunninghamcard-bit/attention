@@ -18,6 +18,7 @@ import (
 	"github.com/egoist/mygo/ui/markdown"
 	"github.com/egoist/mygo/ui/markdown/parser"
 
+	"github.com/cunninghamcard-bit/attention/native/internal/mdmeta"
 	"github.com/cunninghamcard-bit/attention/native/internal/textdoc"
 	"github.com/cunninghamcard-bit/attention/native/plugins/actions"
 	"github.com/cunninghamcard-bit/attention/native/plugins/appearance"
@@ -91,8 +92,8 @@ type Heading struct {
 }
 
 // Reading is a tab's reading view as the pass being built laid it out: the
-// container that scrolls it, its headings in order, and how many
-// whitespace-separated words its source has.
+// container that scrolls it, its headings in order, and its source's words
+// as the wordcount command counts them (mdmeta.CountWords).
 type Reading struct {
 	Scroll   *ui.ScrollState
 	Headings []Heading
@@ -270,7 +271,7 @@ func (v *Viewer) body(c *ui.Context, p tabtypes.Props) {
 			ui.Column(c).PaddingX(48).PaddingY(32).MaxWidth(860).FillWidth().Children(func() {
 				if raw := d.Ed.Buffer.String(); raw != d.raw || d.view == "" && raw != "" {
 					d.raw, d.view = raw, rewrite(raw)
-					d.texts, d.words = d.texts[:0], len(strings.Fields(d.view))
+					d.texts, d.words = d.texts[:0], mdmeta.CountWords(mdmeta.StripFrontmatter(raw)).Words
 				}
 				d.heads = d.heads[:0]
 				d.readingPicks = picks(markdown.View(c, d.view, &d.md))

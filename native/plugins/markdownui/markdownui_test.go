@@ -1,14 +1,19 @@
 package markdownui
 
 import (
+	"context"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 
+	"github.com/cunninghamcard-bit/attention/native/plugins/actions"
 	"github.com/cunninghamcard-bit/attention/native/plugins/appearance"
+	fsplugin "github.com/cunninghamcard-bit/attention/native/plugins/fs"
 	"github.com/cunninghamcard-bit/attention/native/plugins/settings"
+	"github.com/cunninghamcard-bit/attention/native/plugins/shell"
 	"github.com/cunninghamcard-bit/attention/native/plugins/slots"
+	"github.com/cunninghamcard-bit/attention/native/plugins/tabtypes"
 )
 
 func TestReadingSelectionReadsAfterTheFrame(t *testing.T) {
@@ -35,5 +40,25 @@ func TestReadingSelectionReadsAfterTheFrame(t *testing.T) {
 	sel, ok := v.selection(1)
 	if !ok || sel.From != 5 || sel.To != 7 {
 		t.Fatalf("selection = %+v, %v; want lines 5-7", sel, ok)
+	}
+}
+
+func TestReadingCountsCJKWordsAsWordcountDoes(t *testing.T) {
+	app := appearance.New(settings.New(nil, slots.New(nil)), t.TempDir(), func(f func()) { f() })
+	app.IsDark = func() bool { return false }
+	text := "---\ntags: [a]\n---\n# 标题\n\n中文的字一个算一个词，and English words.\n"
+	fs := fsplugin.FS{Read: func(context.Context, string, int64) (fsplugin.File, error) { return fsplugin.File{Text: text}, nil }}
+	posts := make(chan func(), 4)
+	types := tabtypes.New(func() {})
+	v, off := Register(t.Context(), fs, shell.New(), actions.New(), types, nil, app, func(f func()) { posts <- f })
+	t.Cleanup(off)
+	typ, _ := types.Get(ID)
+	props := tabtypes.Props{Info: tabtypes.Info{ID: 1, Kind: Kind, Path: "/n/a.md", Version: 1}}
+	tt := ui.NewTester(func(c *ui.Context) { typ.Body(c, props) }, 700, 500)
+	tt.Frame()
+	(<-posts)()
+	tt.Frame()
+	if r, ok := v.Reading(1); !ok || r.Words != 15 {
+		t.Fatalf("Reading = %d words, %v; want 15, the CLI's wordcount", r.Words, ok)
 	}
 }
