@@ -5,11 +5,13 @@ import (
 	"path/filepath"
 	"testing"
 
+	acard "github.com/cunninghamcard-bit/acard-ui/tokens"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
 	"github.com/cunninghamcard-bit/attention/native/plugins/settings"
 	"github.com/cunninghamcard-bit/attention/native/plugins/slots"
+	aui "github.com/cunninghamcard-bit/attention/native/ui"
 )
 
 func TestAppearanceSyncAndThemeFiles(t *testing.T) {
@@ -75,6 +77,28 @@ func TestSettingsGroupsStayRaised(t *testing.T) {
 		if d := max(diff(got.R, want.R), diff(got.G, want.G), diff(got.B, want.B)); d > 2 {
 			t.Fatalf("dark=%v: settings group = %v, want the raised surface %v", dark, got, want)
 		}
+	}
+}
+
+func TestBordersDrawInTheAppsBorderColors(t *testing.T) {
+	set := settings.New(nil, slots.New(nil))
+	set.Set(settings.Appearance, "theme", "light")
+	a := New(set, t.TempDir(), func(f func()) { f() })
+	var b Borders
+	var k aui.Tokens
+	var in, out acard.Tokens
+	tt := ui.NewTester(func(c *ui.Context) {
+		c.SetTheme(a.UI())
+		k = *aui.TokensOf(c)
+		b.View(c, func() { in = *acard.TokensOf(c) })
+		out = *acard.TokensOf(c)
+	}, 200, 200)
+	tt.Frame()
+	if in.Border != k.Border || in.BorderStrong != k.BorderStrong {
+		t.Fatalf("borders inside = %+v / %+v, want the app's %+v / %+v", in.Border, in.BorderStrong, k.Border, k.BorderStrong)
+	}
+	if out.Border != k.Border.Alpha(0) || out.BorderStrong != k.BorderStrong.Alpha(0) {
+		t.Fatalf("borders after = %+v / %+v, want them clear again", out.Border, out.BorderStrong)
 	}
 }
 
