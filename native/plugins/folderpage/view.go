@@ -159,7 +159,7 @@ func (ps *Pages) sortButton(c *ui.Context) {
 func (ps *Pages) cardsView(c *ui.Context, pg *page, focused bool) {
 	tok := tokens.TokensOf(c)
 	shown := pg.cards(ps.sort)
-	ps.pv.begin()
+	ps.pv.begin(c.Now())
 	pg.grid.Key = func(i int) any { return shown[i].Path }
 	pg.grid.Label = func(i int) string { return shown[i].Name }
 	pg.grid.Selected = &pg.chosen

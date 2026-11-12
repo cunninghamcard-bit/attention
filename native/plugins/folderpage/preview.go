@@ -83,6 +83,7 @@ type previews struct {
 	queue  []waiting
 	queued map[previewKey]bool
 	build  int
+	at     time.Time
 	busy   bool
 }
 
@@ -90,8 +91,13 @@ func newPreviews(ctx context.Context, fs fsplugin.FS, post func(func())) *previe
 	return &previews{ctx: ctx, fs: fs, post: post, cache: map[previewKey]*preview{}, queued: map[previewKey]bool{}}
 }
 
-// begin starts a build of the cards.
-func (pv *previews) begin() { pv.build++ }
+// begin starts a build of the cards, unless a page's began at the same frame.
+func (pv *previews) begin(now time.Time) {
+	if !now.Equal(pv.at) {
+		pv.at = now
+		pv.build++
+	}
+}
 
 // get is e's preview, nil until it is read, which get asks for. Of those
 // waiting, the one asked for longest ago goes when too many wait.
