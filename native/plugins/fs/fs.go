@@ -116,6 +116,7 @@ type FS struct {
 	List      func(ctx context.Context, dir string) ([]Entry, error)
 	Read      func(ctx context.Context, path string, max int64) (File, error)
 	ReadBytes func(ctx context.Context, path string, max int64) ([]byte, error)
+	ReadHead  func(ctx context.Context, path string, max int64) ([]byte, error)
 	Stat      func(ctx context.Context, path string) (Entry, error)
 	Watch     func(ctx context.Context, dir string) error
 	Unwatch   func(ctx context.Context, dir string) error
@@ -259,6 +260,20 @@ func (s *Service) ReadBytes(ctx context.Context, path string, max int64) ([]byte
 		return nil, tooLarge(path, max)
 	}
 	return data, err
+}
+
+// ReadHead reads at most the first max bytes of a file, however large it
+// is. It returns ctx.Err() once ctx is done.
+func (s *Service) ReadHead(ctx context.Context, path string, max int64) ([]byte, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return readChunks(ctx, io.LimitReader(f, max), -1)
 }
 
 // Stat describes one path.
