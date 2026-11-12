@@ -2,6 +2,9 @@
 // panel, a port of attention's OutlineView (apps/web/builtin/OutlineView.ts)
 // over the index service's headings.
 //
+// A markdown tab in its reading view gets ACard's table of contents over
+// the headings the view laid out, reading along with its scroll.
+//
 // Left out: code-file symbols (OutlineView.renderForCodeView); the reader
 // has no CodeFileView.
 package outline
@@ -9,14 +12,17 @@ package outline
 import (
 	"context"
 	"fmt"
+	"strconv"
 
 	"github.com/arcships/rutis/go/rutis"
+	"github.com/cunninghamcard-bit/acard-ui/components/tocprogress"
 	"github.com/cunninghamcard-bit/acard-ui/icon"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/cunninghamcard-bit/attention/native/plugins/actions"
 	indexplugin "github.com/cunninghamcard-bit/attention/native/plugins/index"
 	"github.com/cunninghamcard-bit/attention/native/plugins/layout"
+	"github.com/cunninghamcard-bit/attention/native/plugins/markdownui"
 	"github.com/cunninghamcard-bit/attention/native/plugins/shell"
 	"github.com/cunninghamcard-bit/attention/native/plugins/slots"
 	"github.com/cunninghamcard-bit/attention/native/plugins/workspace"
@@ -31,8 +37,9 @@ const (
 
 // Plugin registers the Outline panel while loaded.
 var Plugin = rutis.Define(rutis.Plugin[struct{}]{
-	Name:   ID,
-	Inject: []string{"shell", "slots", "layout", "workspace", "index", "actions"},
+	Name:     ID,
+	Inject:   []string{"shell", "slots", "layout", "workspace", "index", "actions"},
+	Optional: []string{markdownui.Service},
 	Apply: func(rctx *rutis.Ctx, _ struct{}) error {
 		var (
 			sh  *shell.Shell
@@ -61,7 +68,13 @@ var Plugin = rutis.Define(rutis.Plugin[struct{}]{
 			return err
 		}
 		ctx, cancel := context.WithCancel(context.Background())
-		p := &Pane{ctx: ctx, sh: sh, ws: ws, idx: idx}
+		p := &Pane{ctx: ctx, sh: sh, ws: ws, idx: idx, reading: func(id int) (markdownui.Reading, bool) {
+			var v *markdownui.Viewer
+			if ok, _ := rctx.Get(markdownui.Service, &v); !ok || v == nil {
+				return markdownui.Reading{}, false
+			}
+			return v.Reading(id)
+		}}
 		off := sl.RegisterPanel(slots.Panel{
 			ID: PanelID, Title: "Outline", Icon: icon.List.SVG(), Dock: slots.Context, Order: 1,
 			View: p.view,
@@ -90,7 +103,10 @@ type Pane struct {
 	sh  *shell.Shell
 	ws  *workspace.Workspace
 	idx indexplugin.Index
+	// reading is tab id's markdown reading view, false for none.
+	reading func(id int) (markdownui.Reading, bool)
 
+	tab      int    // the active tab last seen
 	want     string // the active path last seen
 	path     string // the path the headings are for
 	seq      int
@@ -103,9 +119,10 @@ type Pane struct {
 // sync starts a fetch when the active path moved. Called from View.
 func (p *Pane) sync() {
 	path := ""
+	p.tab = 0
 	if p.ws != nil {
 		if info, ok := p.ws.ActiveTab(); ok {
-			path = info.Path
+			path, p.tab = info.Path, info.ID
 		}
 	}
 	if path == p.want {
@@ -159,6 +176,10 @@ func (p *Pane) view(c *ui.Context, _ slots.PanelProps) {
 			ui.Text(c, "No active file").TextColor(t.TextMuted).Padding(12)
 			return
 		}
+		if r, ok := p.reading(p.tab); ok {
+			p.toc(c, r)
+			return
+		}
 		if p.err != "" {
 			ui.Text(c, p.err).FontSize(12).TextColor(t.Danger).Padding(4, 12)
 			return
@@ -175,11 +196,7 @@ func (p *Pane) view(c *ui.Context, _ slots.PanelProps) {
 		path := p.path
 		ui.List(c, nil, len(hs), func(i int) {
 			h := hs[i]
-			depth := h.Level - 1
-			if depth < 0 {
-				depth = 0
-			}
-			item := aui.SideRow(c, aui.SideRowProps{Key: fmt.Sprintf("h:%d:%d", h.Line, i), Depth: depth})
+			item := aui.SideRow(c, aui.SideRowProps{Key: fmt.Sprintf("h:%d:%d", h.Line, i), Depth: max(h.Level-1, 0)})
 			if item.Clicked() {
 				if p.ws != nil {
 					// Heading.Line is 0-based; Nav is 1-based (tabtypes.Nav).
@@ -190,5 +207,30 @@ func (p *Pane) view(c *ui.Context, _ slots.PanelProps) {
 				ui.Text(c, h.Heading).FontSize(13).SingleLine().Ellipsis("…").Shrink(1)
 			})
 		}).Grow(1).FillWidth().PaddingY(4)
+	})
+}
+
+// toc is the reading view's outline: ACard's table of contents, keyed by
+// the tab so that what it keeps of the reading stays with it. Levels count
+// from the shallowest heading; ACard draws three, so deeper ones share the
+// third. Per frame it makes an item per heading.
+func (p *Pane) toc(c *ui.Context, r markdownui.Reading) {
+	if len(r.Headings) == 0 {
+		ui.Text(c, "No headings found").TextColor(c.Theme().TextMuted).Padding(12)
+		return
+	}
+	top := r.Headings[0].Level
+	for _, h := range r.Headings {
+		top = min(top, h.Level)
+	}
+	items := make([]tocprogress.TocProgressItem, len(r.Headings))
+	for i, h := range r.Headings {
+		items[i] = tocprogress.TocProgressItem{ID: strconv.Itoa(i), Label: h.Text, Level: min(3, h.Level-top+1), Ref: h.Ref}
+	}
+	ui.Scroll(c).Grow(1).Fill().Children(func() {
+		ui.Column(c).Key(p.tab).FillWidth().Padding(4).Children(func() {
+			// The panel's header names it.
+			tocprogress.TocProgress(c, nil, tocprogress.TocProgressProps{Items: items, Scroll: r.Scroll, Title: new(""), WordCount: r.Words})
+		})
 	})
 }
