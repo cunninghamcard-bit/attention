@@ -160,6 +160,8 @@ func (s *Shell) View(c *ui.Context) {
 	})
 }
 
+// Show shows the window and gives it the keyboard, activating the app; false,
+// leaving it alone, when the window runs hidden (ATTENTION_HIDDEN).
 func (s *Shell) Show() bool {
 	return s.attend(func(w *mygo.Window) {
 		if w != nil {
@@ -169,6 +171,8 @@ func (s *Shell) Show() bool {
 	})
 }
 
+// Focus gives the window the keyboard, activating the app, unless it runs
+// hidden.
 func (s *Shell) Focus() {
 	s.attend(func(w *mygo.Window) {
 		if w != nil {
@@ -177,6 +181,8 @@ func (s *Shell) Focus() {
 	})
 }
 
+// OpenDialog runs mygo's open dialog over the window; an error, and no dialog,
+// when the window runs hidden.
 func (s *Shell) OpenDialog(o mygo.OpenDialogOptions) (paths []string, err error) {
 	err = errors.New("the window is hidden (ATTENTION_HIDDEN)")
 	s.attend(func(w *mygo.Window) {
@@ -186,6 +192,8 @@ func (s *Shell) OpenDialog(o mygo.OpenDialogOptions) (paths []string, err error)
 	return paths, err
 }
 
+// attend runs fn, which takes the user's attention, unless the window runs
+// hidden; it reports whether fn ran.
 func (s *Shell) attend(fn func(w *mygo.Window)) bool {
 	if s.hidden {
 		return false
