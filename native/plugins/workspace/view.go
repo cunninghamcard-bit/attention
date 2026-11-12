@@ -18,6 +18,10 @@ import (
 	auiicon "github.com/cunninghamcard-bit/attention/native/ui/icon"
 )
 
+// ActiveCardBox is where the active tab's card drew its body last frame,
+// in the window's layout coordinates; empty before the card was drawn.
+func (ws *Workspace) ActiveCardBox() ui.Rect { return ws.activePane().bodyBounds }
+
 // view is the center (RFC §5.8: it reads state, never the disk): the
 // shown item's cards, side by side as its tree splits them.
 func (ws *Workspace) view(c *ui.Context) {
@@ -144,7 +148,7 @@ func (ws *Workspace) paneView(c *ui.Context, p *pane) {
 		})
 		// The overlay follows the drag a frame behind: where it lands is
 		// known once the body has its box.
-		p.dropSide, p.bodyBounds = "", body.Bounds()
+		p.dropSide, p.bodyBounds = "", body.LayoutBounds()
 		if _, over := ui.DragOver[*pane](body); over {
 			x, y, _ := body.PointerPosition()
 			p.dropSide = dropSide(x, y, p.bodyBounds.W, p.bodyBounds.H)

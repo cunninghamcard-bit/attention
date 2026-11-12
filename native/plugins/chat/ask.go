@@ -14,25 +14,33 @@ import (
 	aui "github.com/cunninghamcard-bit/attention/native/ui"
 )
 
-// selectionBar floats over the window while the active tab has a
-// selection: Ask quotes it into a thread and puts the caret there, Add to
-// thread only quotes it (RFC 0006 §7.4).
+// selectionBar floats 28 in from the bottom right of the active tab's card
+// while the tab has a selection: Ask quotes it into a thread and puts the
+// caret there, Add to thread only quotes it (RFC 0006 §7.4). In a card too
+// narrow for it, it starts 28 in from the left and the card cuts its end.
 func (ch *Chat) selectionBar(c *ui.Context) {
 	if _, ok := ch.activeSelection(); !ok {
 		return
 	}
+	b := ch.ws.ActiveCardBox()
+	if b.W <= 0 || b.H <= 0 {
+		return
+	}
 	k := aui.TokensOf(c)
-	bar := ui.Row(c).Key("chat:selection-bar").Absolute().Bottom(28).Right(28).Gap(4).Padding(4).Radius(12).
-		Background(k.BgRaised).AlignItems(ui.Center)
-	k.ShadowMedium.On(bar).Children(func() {
-		ask := labelled(c, button.ButtonGhost, button.ButtonSm, icon.Sparkles, "Ask")
-		tooltip.Tooltip(c, ask, tooltip.TooltipProps{Text: "Ask about the selection (" + shortcut() + ")"})
-		if ask.Clicked() {
-			ch.askSelection(true)
-		}
-		if labelled(c, button.ButtonGhost, button.ButtonSm, icon.Plus, "Add to thread").Clicked() {
-			ch.askSelection(false)
-		}
+	ui.Row(c).Key("chat:selection-card").Absolute().Left(b.X).Top(b.Y).Width(b.W).Height(b.H).Padding(28).
+		Justify(ui.End).AlignItems(ui.End).Clip().PassThrough().Children(func() {
+		bar := ui.Row(c).Key("chat:selection-bar").Shrink(0).Gap(4).Padding(4).Radius(12).
+			Background(k.BgRaised).AlignItems(ui.Center)
+		k.ShadowMedium.On(bar).Children(func() {
+			ask := labelled(c, button.ButtonGhost, button.ButtonSm, icon.Sparkles, "Ask")
+			tooltip.Tooltip(c, ask, tooltip.TooltipProps{Text: "Ask about the selection (" + shortcut() + ")"})
+			if ask.Clicked() {
+				ch.askSelection(true)
+			}
+			if labelled(c, button.ButtonGhost, button.ButtonSm, icon.Plus, "Add to thread").Clicked() {
+				ch.askSelection(false)
+			}
+		})
 	})
 }
 
