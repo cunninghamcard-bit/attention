@@ -4,6 +4,7 @@ package shell
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"sync"
@@ -20,8 +21,8 @@ var Plugin = rutis.Define(rutis.Plugin[struct{}]{
 	Name: "shell",
 	Apply: func(ctx *rutis.Ctx, _ struct{}) error {
 		sh := New()
+		sh.hidden = os.Getenv("ATTENTION_HIDDEN") != ""
 		var unloading atomic.Bool
-		background := os.Getenv("ATTENTION_HIDDEN") != ""
 		w := mygo.NewWindow(mygo.WindowOptions{
 			Title:                "attention",
 			Width:                1280,
@@ -30,9 +31,9 @@ var Plugin = rutis.Define(rutis.Plugin[struct{}]{
 			TrafficLightPosition: &mygo.Point{X: 19, Y: 9},
 			TitleBarHeight:       30,
 			Content:              ui.View(sh.View),
-			Hidden:               background,
+			Hidden:               sh.hidden,
 		})
-		if background {
+		if sh.hidden {
 			w.ShowInactive()
 			w.Minimize()
 		}
@@ -58,6 +59,7 @@ var Plugin = rutis.Define(rutis.Plugin[struct{}]{
 type Shell struct {
 	mu      sync.Mutex
 	win     *mygo.Window
+	hidden  bool
 	root    func(c *ui.Context)
 	pending []func()
 }
@@ -156,6 +158,40 @@ func (s *Shell) View(c *ui.Context) {
 	ui.Column(c).Fill().Center().Background(t.Background).Children(func() {
 		ui.Text(c, "Loading…").TextColor(t.TextMuted)
 	})
+}
+
+func (s *Shell) Show() bool {
+	return s.attend(func(w *mygo.Window) {
+		if w != nil {
+			w.Show()
+			w.Focus()
+		}
+	})
+}
+
+func (s *Shell) Focus() {
+	s.attend(func(w *mygo.Window) {
+		if w != nil {
+			w.Focus()
+		}
+	})
+}
+
+func (s *Shell) OpenDialog(o mygo.OpenDialogOptions) (paths []string, err error) {
+	err = errors.New("the window is hidden (ATTENTION_HIDDEN)")
+	s.attend(func(w *mygo.Window) {
+		o.Parent = w
+		paths, err = mygo.Dialog.Open(o)
+	})
+	return paths, err
+}
+
+func (s *Shell) attend(fn func(w *mygo.Window)) bool {
+	if s.hidden {
+		return false
+	}
+	fn(s.Window())
+	return true
 }
 
 // OnMain runs fn on the main thread and waits for it.

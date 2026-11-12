@@ -278,7 +278,7 @@ func (ws *Workspace) commands() []actions.Command {
 		ui("workspace:close-tab-group", "Close tab group", "", ws.closeTabGroup),
 		ui("workspace:close-others-tab-group", "Close others in tab group", "", ws.closeOthersInGroup),
 		{ID: "workspace:add-folder", Title: "Add folder to workspace", Run: func(ctx context.Context, _ actions.Args) (string, error) {
-			dirs, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: ws.sh.Window(), Title: "Add Folder to Project", Directory: true})
+			dirs, err := ws.sh.OpenDialog(mygo.OpenDialogOptions{Title: "Add Folder to Project", Directory: true})
 			if err != nil || len(dirs) == 0 {
 				return "", err
 			}
@@ -287,9 +287,8 @@ func (ws *Workspace) commands() []actions.Command {
 		}},
 		{ID: "focus", CLI: true, Run: func(ctx context.Context, _ actions.Args) (string, error) {
 			return shell.OnMain(ctx, ws.sh, func() (string, error) {
-				if w := ws.sh.Window(); w != nil {
-					w.Show()
-					w.Focus()
+				if !ws.sh.Show() {
+					return "The window is hidden (ATTENTION_HIDDEN): it stays in the background.", nil
 				}
 				return "", nil
 			})
@@ -367,9 +366,7 @@ func (ws *Workspace) cliOpen(ctx context.Context, a actions.Args) (string, error
 		if _, err := ws.openAddress(ws.addressOf(target), target, opts); err != nil {
 			return "", err
 		}
-		if w := ws.sh.Window(); w != nil {
-			w.Focus()
-		}
+		ws.sh.Focus()
 		out := "Opened: " + ws.display(target)
 		switch {
 		case hasTo && to != line:
@@ -443,9 +440,7 @@ func Register(ws *Workspace) (off func()) {
 				if err := ws.OpenResource(ws.addressOf(path), OpenOptions{NewTab: newTab}); err != nil {
 					return "", err
 				}
-				if w := ws.sh.Window(); w != nil {
-					w.Focus()
-				}
+				ws.sh.Focus()
 				return "", nil
 			})
 			return err
