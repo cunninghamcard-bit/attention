@@ -60,6 +60,8 @@ type fitKey struct {
 // builds the visible cards only, each looking through at most maxQueued
 // waiting previews while its own is unread.
 func (ps *Pages) body(c *ui.Context, p tabtypes.Props) {
+	ps.sync()
+	defer ps.save()
 	pg := ps.pageOf(p)
 	if ps.app != nil {
 		ps.md.Theme = ps.app.Markdown(c.Theme().Dark)

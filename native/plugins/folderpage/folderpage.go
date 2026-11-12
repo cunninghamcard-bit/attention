@@ -22,6 +22,7 @@ import (
 	"github.com/cunninghamcard-bit/attention/native/plugins/appearance"
 	fsplugin "github.com/cunninghamcard-bit/attention/native/plugins/fs"
 	projectplugin "github.com/cunninghamcard-bit/attention/native/plugins/project"
+	"github.com/cunninghamcard-bit/attention/native/plugins/settings"
 	"github.com/cunninghamcard-bit/attention/native/plugins/shell"
 	"github.com/cunninghamcard-bit/attention/native/plugins/tabtypes"
 	"github.com/cunninghamcard-bit/attention/native/plugins/workspace"
@@ -35,12 +36,16 @@ const (
 
 	viewCards = "cards"
 	viewList  = "list"
+
+	// configFile keeps the view and the sort every folder page shares
+	// (its plugin data, folder-page.json).
+	configFile = "folder-page"
 )
 
 // Plugin registers the folder page while loaded.
 var Plugin = rutis.Define(rutis.Plugin[struct{}]{
 	Name:   ID,
-	Inject: []string{"shell", "tabTypes", "workspace", "fs", "project", "appearance", "actions"},
+	Inject: []string{"shell", "tabTypes", "workspace", "fs", "project", "appearance", "actions", "settings"},
 	Apply: func(rctx *rutis.Ctx, _ struct{}) error {
 		var (
 			sh      *shell.Shell
@@ -50,6 +55,7 @@ var Plugin = rutis.Define(rutis.Plugin[struct{}]{
 			project projectplugin.Project
 			app     *appearance.Appearance
 			act     *actions.Service
+			set     *settings.Settings
 		)
 		if err := rctx.Use("shell", &sh); err != nil {
 			return err
@@ -72,8 +78,12 @@ var Plugin = rutis.Define(rutis.Plugin[struct{}]{
 		if err := rctx.Use("actions", &act); err != nil {
 			return err
 		}
+		if err := rctx.Use("settings", &set); err != nil {
+			return err
+		}
+		set.Load(configFile)
 		ctx, cancel := context.WithCancel(context.Background())
-		ps := New(ctx, fs, ws, app, sh.Update)
+		ps := New(ctx, fs, ws, app, set, sh.Update)
 		off := Register(ps, tt, act, sh, project)
 		rctx.Effect(func(context.Context) error {
 			off()
@@ -94,16 +104,22 @@ type Navigator interface {
 
 // Pages are the folder pages, on the main thread only: each tab's page by
 // its ID, and the view and the sort every page shares (Quiet.md's
-// view_switch), kept while the plugin is loaded.
+// view_switch), kept in the settings.
 type Pages struct {
 	ctx   context.Context
 	fs    fsplugin.FS
 	nav   Navigator
 	app   *appearance.Appearance
+	set   *settings.Settings
 	post  func(func())
 	pages map[int]*page
 	view  string
 	sort  sortabledatatable.SortState
+	// gen is the settings' generation the view and the sort were read at;
+	// savedView and savedSort are what the settings hold of them.
+	gen       int
+	savedView string
+	savedSort sortabledatatable.SortState
 	// roots are where the path of a folder outside every project starts:
 	// the folder first opened, kept for the folders entered from it.
 	roots map[string]string
@@ -113,9 +129,9 @@ type Pages struct {
 }
 
 // New makes the folder pages; post runs a function on the main thread.
-func New(ctx context.Context, fs fsplugin.FS, nav Navigator, app *appearance.Appearance, post func(func())) *Pages {
+func New(ctx context.Context, fs fsplugin.FS, nav Navigator, app *appearance.Appearance, set *settings.Settings, post func(func())) *Pages {
 	ps := &Pages{
-		ctx: ctx, fs: fs, nav: nav, app: app, post: post,
+		ctx: ctx, fs: fs, nav: nav, app: app, set: set, post: post, gen: -1,
 		pages: map[int]*page{},
 		view:  viewCards,
 		sort:  sortabledatatable.SortState{Key: keyName, Direction: sortabledatatable.SortAscending},
@@ -124,6 +140,7 @@ func New(ctx context.Context, fs fsplugin.FS, nav Navigator, app *appearance.App
 		fits:  map[fitKey]string{},
 	}
 	ps.md.CodeBlock = func(c *ui.Context, b *markdown.CodeBlockView) { b.Body(c) }
+	ps.savedView, ps.savedSort = ps.view, ps.sort
 	return ps
 }
 
@@ -183,6 +200,40 @@ func (ps *Pages) status(c *ui.Context, p tabtypes.Props) {
 	ui.Text(c, items(len(pg.entries))).FontSize(12).TextColor(c.Theme().TextMuted)
 }
 
+// sync reads the view and the sort from the settings when they changed:
+// a value that is not one of the page's is left as it is.
+func (ps *Pages) sync() {
+	g := ps.set.Generation()
+	if g == ps.gen {
+		return
+	}
+	ps.gen = g
+	var view, key string
+	var dir sortabledatatable.SortDirection
+	if ps.set.Get(configFile, "view", &view) && (view == viewCards || view == viewList) {
+		ps.view = view
+	}
+	if ps.set.Get(configFile, "sortKey", &key) && ps.set.Get(configFile, "sortDirection", &dir) &&
+		(key == keyName || key == keyModified || key == keySize) &&
+		(dir == sortabledatatable.SortAscending || dir == sortabledatatable.SortDescending) {
+		ps.sort = sortabledatatable.SortState{Key: key, Direction: dir}
+	}
+	ps.savedView, ps.savedSort = ps.view, ps.sort
+}
+
+// save writes the view and the sort to the settings when a page changed
+// them.
+func (ps *Pages) save() {
+	if ps.view != ps.savedView {
+		ps.set.Set(configFile, "view", ps.view)
+	}
+	if ps.sort != ps.savedSort {
+		ps.set.Set(configFile, "sortKey", ps.sort.Key)
+		ps.set.Set(configFile, "sortDirection", ps.sort.Direction)
+	}
+	ps.savedView, ps.savedSort = ps.view, ps.sort
+}
+
 // cliOpen is `folder:open path=<folder> [view=cards|list] [newtab]`: the
 // folder's page, as Open; view sets the view every folder page shares.
 // path= is found as open's is; the disk is read here, off the main thread.
@@ -211,6 +262,7 @@ func (ps *Pages) cliOpen(ctx context.Context, sh *shell.Shell, project projectpl
 	return shell.OnMain(ctx, sh, func() (string, error) {
 		if view != "" {
 			ps.view = view
+			ps.save()
 		}
 		if err := ps.Open(dir, a.Has("newtab")); err != nil {
 			return "", err
