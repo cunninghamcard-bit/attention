@@ -16,6 +16,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
+	"github.com/egoist/mygo/ui/markdown/parser"
 
 	"github.com/cunninghamcard-bit/attention/native/internal/textdoc"
 	"github.com/cunninghamcard-bit/attention/native/plugins/actions"
@@ -28,9 +29,12 @@ import (
 const (
 	ID   = "markdown-ui"
 	Kind = "markdown"
+	// Service is the name the plugin provides its *Viewer under.
+	Service = "markdown"
 )
 
-// Plugin registers the markdown tab type and its toggle command while loaded.
+// Plugin registers the markdown tab type and its toggle command while
+// loaded, and provides the viewer as Service.
 var Plugin = rutis.Define(rutis.Plugin[struct{}]{
 	Name:   ID,
 	Inject: []string{"shell", "tabTypes", "workspace", "fs", "actions", "appearance"},
@@ -60,7 +64,8 @@ var Plugin = rutis.Define(rutis.Plugin[struct{}]{
 			return err
 		}
 		ctx, cancel := context.WithCancel(context.Background())
-		_, off := Register(ctx, fs, sh, act, tt, ws, app, sh.Update)
+		v, off := Register(ctx, fs, sh, act, tt, ws, app, sh.Update)
+		rctx.Provide(Service, v)
 		rctx.Effect(func(context.Context) error {
 			off()
 			cancel()
@@ -77,6 +82,23 @@ type Navigator interface {
 	ResolveLink(ctx context.Context, link, dir string) (string, error)
 }
 
+// Heading is a heading of a tab's reading view: its text, its level (1 to
+// 6) and a handle on its box.
+type Heading struct {
+	Text  string
+	Level int
+	Ref   *ui.Handle
+}
+
+// Reading is a tab's reading view as the pass being built laid it out: the
+// container that scrolls it, its headings in order, and how many
+// whitespace-separated words its source has.
+type Reading struct {
+	Scroll   *ui.ScrollState
+	Headings []Heading
+	Words    int
+}
+
 type doc struct {
 	textdoc.Doc
 	source       bool
@@ -84,6 +106,35 @@ type doc struct {
 	dir          string
 	raw, view    string
 	readingPicks []string
+
+	reading bool
+	scroll  ui.ScrollState
+	heads   []Heading
+	refs    []*ui.Handle
+	texts   []string
+	words   int
+}
+
+// heading is the reading view's Options.Block: it records block i when it
+// is a heading and leaves the block to the view. mygo hands out no
+// heading's element, so a box laid over the column Options.Block wraps the
+// block in stands for it; per frame that is a column per block and a box
+// per heading.
+func (d *doc) heading(c *ui.Context, pd *parser.Document, i int) bool {
+	b := pd.Block(i)
+	if b.Kind != parser.Heading {
+		return false
+	}
+	k := len(d.heads)
+	if k == len(d.refs) {
+		d.refs = append(d.refs, new(ui.Handle))
+	}
+	if k == len(d.texts) {
+		d.texts = append(d.texts, parser.PlainText(pd.Inlines(i)))
+	}
+	ui.Box(c).Absolute().Top(0).Right(0).Bottom(0).Left(0).PassThrough().AccessHidden(true).Bind(d.refs[k])
+	d.heads = append(d.heads, Heading{Text: d.texts[k], Level: b.Level, Ref: d.refs[k]})
+	return false
 }
 
 // Viewer is the markdown tab type's state, on the main thread only.
@@ -137,6 +188,18 @@ func (v *Viewer) Toggle(id int) {
 // Source reports whether tab id shows its source.
 func (v *Viewer) Source(id int) bool { d, ok := v.docs[id]; return ok && d.source }
 
+// Reading is tab id's reading view, false while the tab shows its source or
+// a placeholder. Its headings hold for the pass, and their handles resolve
+// once the tab's body has built in it, as it has for the context column,
+// which the window builds after the center.
+func (v *Viewer) Reading(id int) (Reading, bool) {
+	d, ok := v.docs[id]
+	if !ok || !d.reading {
+		return Reading{}, false
+	}
+	return Reading{Scroll: &d.scroll, Headings: d.heads, Words: d.words}, true
+}
+
 // Selected is tab id's selected text ("" for none).
 func (v *Viewer) Selected(id int) string {
 	d, ok := v.docs[id]
@@ -181,6 +244,7 @@ func (v *Viewer) doc(p tabtypes.Props) *doc {
 	if !ok {
 		d = &doc{}
 		d.OnNav = func() { d.source = true }
+		d.md.Block = d.heading
 		v.docs[p.Info.ID] = d
 	}
 	if dir := filepath.Dir(p.Info.Path); dir != d.dir {
@@ -195,16 +259,20 @@ func (v *Viewer) doc(p tabtypes.Props) *doc {
 func (v *Viewer) body(c *ui.Context, p tabtypes.Props) {
 	d := v.doc(p)
 	v.l.Sync(&d.Doc, p)
+	d.reading = false
 	if d.Placeholder(c) {
 		return
 	}
 	if !d.source {
+		d.reading = true
 		d.md.Theme = v.app.Markdown(c.Theme().Dark)
-		ui.Scroll(c).Key(fmt.Sprintf("md-%d", p.Info.ID)).Grow(1).Fill().Children(func() {
+		ui.Scroll(c).Key(fmt.Sprintf("md-%d", p.Info.ID)).TrackScroll(&d.scroll).Grow(1).Fill().Children(func() {
 			ui.Column(c).PaddingX(48).PaddingY(32).MaxWidth(860).FillWidth().Children(func() {
 				if raw := d.Ed.Buffer.String(); raw != d.raw || d.view == "" && raw != "" {
 					d.raw, d.view = raw, rewrite(raw)
+					d.texts, d.words = d.texts[:0], len(strings.Fields(d.view))
 				}
+				d.heads = d.heads[:0]
 				d.readingPicks = picks(markdown.View(c, d.view, &d.md))
 			})
 		})
