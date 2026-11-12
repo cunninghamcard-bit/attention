@@ -40,6 +40,7 @@ import (
 	"github.com/cunninghamcard-bit/attention/native/plugins/commandpalette"
 	"github.com/cunninghamcard-bit/attention/native/plugins/fileresource"
 	"github.com/cunninghamcard-bit/attention/native/plugins/filetree"
+	"github.com/cunninghamcard-bit/attention/native/plugins/folderpage"
 	"github.com/cunninghamcard-bit/attention/native/plugins/fs"
 	"github.com/cunninghamcard-bit/attention/native/plugins/gotoline"
 	"github.com/cunninghamcard-bit/attention/native/plugins/imageui"
@@ -72,7 +73,7 @@ import (
 var plugins = []*rutis.Definition{
 	shell.Plugin, slots.Plugin, resources.Plugin, actions.Plugin, cli.Plugin, fs.Plugin, project.Plugin, fileresource.Plugin, index.Plugin, layout.Plugin, workspace.Plugin,
 	shortcuts.Plugin, palette.Plugin, switcher.Plugin, commandpalette.Plugin, omnibox.Plugin, gotoline.Plugin, settings.Plugin, appearance.Plugin,
-	filetree.Plugin, search.Plugin, backlinks.Plugin, outline.Plugin, bookmarks.Plugin, textui.Plugin, markdownui.Plugin, imageui.Plugin,
+	filetree.Plugin, search.Plugin, backlinks.Plugin, outline.Plugin, bookmarks.Plugin, textui.Plugin, markdownui.Plugin, imageui.Plugin, folderpage.Plugin,
 	web.Plugin, webread.Plugin, webhistory.Plugin, webindex.Plugin, webviewpanel.Plugin, terminalui.Plugin, chat.Plugin,
 }
 
