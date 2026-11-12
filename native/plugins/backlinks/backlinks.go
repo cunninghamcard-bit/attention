@@ -114,6 +114,8 @@ type Pane struct {
 	post func(func())
 	ws   tabs
 	idx  indexplugin.Index
+	// borders draws the empty state's frame.
+	borders appearance.Borders
 
 	want      string // the active path, or web page's URL, last seen
 	web       bool   // want is a URL
@@ -255,9 +257,11 @@ func (p *Pane) view(c *ui.Context, _ slots.PanelProps) {
 			return
 		}
 		if len(p.results) == 0 {
-			emptystate.EmptyState(c, emptystate.EmptyStateProps{
-				Title: "No backlinks", Description: "Notes that link to this one show up here.", Label: "No backlinks",
-				Icon: func() ui.Element { return ui.Icon(c, icon.Link.Stroke(1.75)).Size(20, 20) }, IconKey: "link",
+			p.borders.View(c, func() {
+				emptystate.EmptyState(c, emptystate.EmptyStateProps{
+					Title: "No backlinks", Description: "Notes that link to this one show up here.", Label: "No backlinks",
+					Icon: func() ui.Element { return ui.Icon(c, icon.Link.Stroke(1.75)).Size(20, 20) }, IconKey: "link",
+				})
 			})
 			return
 		}

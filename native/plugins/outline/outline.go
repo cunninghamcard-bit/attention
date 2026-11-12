@@ -20,6 +20,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/cunninghamcard-bit/attention/native/plugins/actions"
+	"github.com/cunninghamcard-bit/attention/native/plugins/appearance"
 	indexplugin "github.com/cunninghamcard-bit/attention/native/plugins/index"
 	"github.com/cunninghamcard-bit/attention/native/plugins/layout"
 	"github.com/cunninghamcard-bit/attention/native/plugins/markdownui"
@@ -113,6 +114,8 @@ type Pane struct {
 	idx  indexplugin.Index
 	// reading is tab id's markdown reading view, false for none.
 	reading func(id int) (markdownui.Reading, bool)
+	// borders draws the table of contents' track.
+	borders appearance.Borders
 
 	tab      int    // the active tab last seen
 	want     string // the active path last seen
@@ -244,8 +247,10 @@ func (p *Pane) toc(c *ui.Context, r markdownui.Reading) {
 			c.AnimationFrame()
 		}
 		col.Children(func() {
-			// The panel's header names it.
-			tocprogress.TocProgress(c, nil, tocprogress.TocProgressProps{Items: items, Scroll: r.Scroll, Title: new(""), WordCount: r.Words})
+			p.borders.View(c, func() {
+				// The panel's header names it.
+				tocprogress.TocProgress(c, nil, tocprogress.TocProgressProps{Items: items, Scroll: r.Scroll, Title: new(""), WordCount: r.Words})
+			})
 		})
 	})
 }
