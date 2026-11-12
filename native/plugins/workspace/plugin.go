@@ -266,7 +266,7 @@ func (ws *Workspace) commands() []actions.Command {
 			ws.withActiveFile(func(path string) error { mygo.Shell.ShowItemInFolder(path); return nil })
 		}),
 		ui("workspace:toggle-pin", "Pin or unpin current tab", "", ws.TogglePin),
-		ui("workspace:new-folder", "New pinned folder", "", func() { ws.newFolder() }),
+		ui("workspace:new-folder", "New tab group", "", func() { ws.newFolder() }),
 		ui("workspace:organize-by-project", "Organize tabs by project", "", ws.organizeByProject),
 		ui("workspace:split-vertical", "Split right", "Ctrl \\", func() { ws.split(vertical) }),
 		ui("workspace:split-horizontal", "Split down", "", func() { ws.split(horizontal) }),
@@ -277,7 +277,7 @@ func (ws *Workspace) commands() []actions.Command {
 		ui("workspace:close-others", "Close other tabs", "", ws.closeOthers),
 		ui("workspace:close-tab-group", "Close tab group", "", ws.closeTabGroup),
 		ui("workspace:close-others-tab-group", "Close others in tab group", "", ws.closeOthersInGroup),
-		{ID: "workspace:add-folder", Title: "Add folder to workspace", Run: func(ctx context.Context, _ actions.Args) (string, error) {
+		{ID: "workspace:add-folder", Title: "Add project…", Run: func(ctx context.Context, _ actions.Args) (string, error) {
 			dirs, err := ws.sh.OpenDialog(mygo.OpenDialogOptions{Title: "Add Folder to Project", Directory: true})
 			if err != nil || len(dirs) == 0 {
 				return "", err

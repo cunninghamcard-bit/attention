@@ -209,7 +209,7 @@ func (ws *Workspace) folderRow(c *ui.Context, f *folder) {
 		ui.Row(c).Key(key).Height(34).FillWidth().PaddingX(6).AlignItems(ui.Center).Children(func() {
 			var field ui.Element
 			ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-				field = input.Input(c, &ws.renameDraft, input.InputProps{Placeholder: "Folder name"}).Label("Folder name").AutoFocus()
+				field = input.Input(c, &ws.renameDraft, input.InputProps{Placeholder: "Tab group name"}).Label("Tab group name").AutoFocus()
 			})
 			switch {
 			case field.Submitted():
@@ -241,7 +241,7 @@ func (ws *Workspace) folderRow(c *ui.Context, f *folder) {
 	row.ContextMenu(func(m *ui.Menu) {
 		nativeMenu(m, []aui.MenuItem{
 			{Label: "Rename", OnClick: func() { ws.renaming, ws.renameDraft = f, f.title }},
-			{Label: "Delete folder", OnClick: func() { ws.later(func() { ws.deleteFolder(f) }) }},
+			{Label: "Delete tab group", OnClick: func() { ws.later(func() { ws.deleteFolder(f) }) }},
 		})
 	})
 	if row.Clicked() {
@@ -330,7 +330,7 @@ func (ws *Workspace) rowMenu(it *node, g *pane) []aui.MenuItem {
 		aui.MenuItem{Label: "Unpin", Icon: icon.ArrowDown.SVG(), OnClick: later(func() { ws.unpinItem(it) })},
 		aui.MenuItem{Label: "Remove from pinned", Icon: icon.X.SVG(), Danger: true, OnClick: later(func() { ws.forget(it) })},
 		aui.MenuItem{Separator: true},
-		aui.MenuItem{Label: "Move to new folder", Icon: auiicon.Must("folder-plus"), OnClick: later(func() {
+		aui.MenuItem{Label: "Move to new tab group", Icon: auiicon.Must("folder-plus"), OnClick: later(func() {
 			f := ws.newFolder()
 			ws.moveItem(it, spot{pinned: true, folder: f})
 		})},

@@ -507,7 +507,7 @@ func (tr *Tree) view(c *ui.Context) {
 
 // folders is the Files and links tab (FilesSettingTab), which holds only
 // the folders in the workspace: the mounts, each removable, and
-// Add folder (workspace:add-folder). The tree follows the project's
+// Add project… (workspace:add-folder). The tree follows the project's
 // mounts-changed event.
 func (tr *Tree) folders(c *ui.Context, remove func(context.Context, string) error) {
 	t := c.Theme()
@@ -530,9 +530,9 @@ func (tr *Tree) folders(c *ui.Context, remove func(context.Context, string) erro
 			})
 		}
 	})
-	add := button.Button(c, button.ButtonProps{Variant: button.ButtonSecondary, LabelKey: "Add folder", Children: func() {
+	add := button.Button(c, button.ButtonProps{Variant: button.ButtonSecondary, LabelKey: "Add project…", Children: func() {
 		ui.Icon(c, auiicon.Must("folder-plus")).Size(16, 16)
-		ui.Text(c, "Add folder")
+		ui.Text(c, "Add project…")
 	}})
 	if add.Clicked() {
 		if cmd := tr.act.Lookup("workspace:add-folder"); cmd != nil {
@@ -606,7 +606,7 @@ func (tr *Tree) heading(c *ui.Context) {
 		})
 }
 
-// actions are the section's Add folder and Collapse all.
+// actions are the section's Add project… and Collapse all.
 func (tr *Tree) actions(c *ui.Context) {
 	allCollapsed := tr.allCollapsed()
 	collapseIcon := icon.ChevronsDownUp.SVG()
@@ -615,7 +615,7 @@ func (tr *Tree) actions(c *ui.Context) {
 		collapseIcon = icon.ChevronsUpDown.SVG()
 		collapseTip = "Expand all"
 	}
-	add := button.Button(c, button.ButtonProps{Label: "Add folder", Variant: button.ButtonGhost, Size: button.ButtonSm,
+	add := button.Button(c, button.ButtonProps{Label: "Add project…", Variant: button.ButtonGhost, Size: button.ButtonSm,
 		Children: func() { ui.Icon(c, auiicon.Must("folder-plus")).Size(14, 14) }}).Width(28).PaddingX(0)
 	if add.Clicked() {
 		if cmd := tr.act.Lookup("workspace:add-folder"); cmd != nil {
@@ -626,7 +626,7 @@ func (tr *Tree) actions(c *ui.Context) {
 			}()
 		}
 	}
-	tooltip.Tooltip(c, add, tooltip.TooltipProps{Text: "Add folder to workspace"})
+	tooltip.Tooltip(c, add, tooltip.TooltipProps{Text: "Add project…"})
 	collapse := button.Button(c, button.ButtonProps{Label: collapseTip, Variant: button.ButtonGhost, Size: button.ButtonSm,
 		Children: func() { ui.Icon(c, collapseIcon).Size(14, 14) }}).Width(28).PaddingX(0)
 	if collapse.Clicked() {

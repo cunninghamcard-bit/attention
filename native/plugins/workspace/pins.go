@@ -313,7 +313,7 @@ func (ws *Workspace) unpinItem(it *node) {
 // newFolder adds an empty folder at the end of the pinned area and starts
 // renaming it.
 func (ws *Workspace) newFolder() *folder {
-	f := &folder{title: "New folder"}
+	f := &folder{title: "New tab group"}
 	ws.pins = append(ws.pins, &pin{folder: f})
 	ws.renaming, ws.renameDraft = f, f.title
 	ws.changed()
