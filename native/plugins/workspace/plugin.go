@@ -149,54 +149,6 @@ type OpenOptions struct {
 	KeepActive bool
 }
 
-// Open shows path in the workspace (reusing an open tab for it, or in the
-// active tab; in a new tab when newTab is true) and applies nav when given.
-func (ws *Workspace) Open(path string, nav *Nav, newTab bool) {
-	ws.openIn(path, nav, newTab)
-}
-
-// OpenBeside shows path as Open does, but in a new tab rather than in the
-// active one, as a click in the file tree does.
-func (ws *Workspace) OpenBeside(path string) {
-	ws.openAddress(ws.addressOf(path), path, OpenOptions{KeepActive: true})
-}
-
-// OpenTab shows the page of kind (an address-less tab type such as
-// terminal): its open tab, or a new one.
-func (ws *Workspace) OpenTab(kind string, o OpenOptions) error {
-	_, err := ws.openTab(kind, o)
-	return err
-}
-
-// OpenResource shows address in the workspace (as Open does for a path).
-func (ws *Workspace) OpenResource(address string, o OpenOptions) error {
-	_, err := ws.openResource(address, o)
-	return err
-}
-
-// OpenSplit shows address beside the focused card (RFC 0006 §7.3): the
-// tab that shows it already, else a new tab in the card to the right,
-// splitting the focused card when none is there.
-func (ws *Workspace) OpenSplit(address string, o OpenOptions) error {
-	if ws.showing(address, o.Kind) {
-		return ws.OpenResource(address, o)
-	}
-	if g := ws.adjacent(ws.activePane(), "right"); g != nil {
-		ws.activeGroup = g
-	} else if len(ws.groups()) < maxCards {
-		ws.activeGroup = ws.splitGroup(ws.activePane(), vertical, false)
-	}
-	o.NewTab = true
-	_, err := ws.openResource(address, o)
-	ws.changed()
-	return err
-}
-
-// OpenSplitPath shows path beside the focused card in a right split.
-func (ws *Workspace) OpenSplitPath(path string) {
-	_ = ws.OpenSplit(ws.addressOf(path), OpenOptions{})
-}
-
 // ActivePath is the active tab's file path, or "" when no file is active.
 func (ws *Workspace) ActivePath() string {
 	if t := ws.activeTab(); t != nil && !t.empty {
@@ -289,6 +241,8 @@ func (ws *Workspace) commands() []actions.Command {
 		ui("workspace:organize-by-project", "Organize tabs by project", "", ws.organizeByProject),
 		ui("workspace:split-vertical", "Split right", "Ctrl \\", func() { ws.split(vertical) }),
 		ui("workspace:split-horizontal", "Split down", "", func() { ws.split(horizontal) }),
+		ui("workspace:undo-layout", "Undo layout change", "", func() { ws.UndoLayout() }),
+		ui("workspace:redo-layout", "Redo layout change", "", func() { ws.RedoLayout() }),
 		ui("editor:focus-top", "Navigate tab above", "", func() { ws.focusDirection("top") }),
 		ui("editor:focus-bottom", "Navigate tab below", "", func() { ws.focusDirection("bottom") }),
 		ui("editor:focus-left", "Navigate tab left", "", func() { ws.focusDirection("left") }),
