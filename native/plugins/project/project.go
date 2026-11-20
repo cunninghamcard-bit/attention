@@ -35,6 +35,15 @@ const (
 	// MountsChangedEvent is emitted when a mount is added or removed.
 	MountsChangedEvent = "project/mounts-changed"
 
+	// NestingNone reports no overlap with existing mounts.
+	NestingNone NestingKind = "none"
+	// NestingSame reports the directory is already mounted.
+	NestingSame NestingKind = "same"
+	// NestingChild reports the directory is inside an existing mount.
+	NestingChild NestingKind = "child"
+	// NestingParent reports the directory contains one or more existing mounts.
+	NestingParent NestingKind = "parent"
+
 	maxFiles      = 200_000
 	walkBudget    = 3 * time.Second
 	maxSearchSize = 2 << 20
@@ -42,6 +51,11 @@ const (
 )
 
 var (
+	// ErrNestedChild reports that a directory is inside an already mounted project.
+	ErrNestedChild = errors.New("directory is already inside a mounted project")
+	// ErrNestedParent reports that a directory contains one or more mounted projects.
+	ErrNestedParent = errors.New("directory contains existing mounted projects")
+
 	// skipDirs are left out of quick open and search walks (not of the tree).
 	skipDirs = map[string]bool{"node_modules": true}
 
@@ -90,7 +104,32 @@ type Mount struct {
 	Name string `json:"name"` // the display prefix of its files: "<Name>/<rel>"
 	Path string `json:"path"` // absolute
 	// Color is the project's color, "#rrggbb".
-	Color string `json:"color"`
+	Color  string `json:"color"`
+	Pinned bool   `json:"pinned"`
+	Order  int    `json:"order"`
+}
+
+// NestingKind classifies how a candidate directory relates to existing mounts.
+type NestingKind string
+
+// NestingCheck describes how a candidate directory overlaps existing mounts.
+type NestingCheck struct {
+	Kind      NestingKind `json:"kind"` // "none", "same", "child", or "parent"
+	Parent    Mount       `json:"parent"`
+	Contained []Mount     `json:"contained,omitempty"`
+}
+
+// MergeResult is returned by MergeMount with the new parent and absorbed mounts.
+type MergeResult struct {
+	Mount  Mount   `json:"mount"`
+	Merged []Mount `json:"merged,omitempty"`
+}
+
+// ResolveResult maps a local path to its owning project and relative path.
+type ResolveResult struct {
+	Mount Mount  `json:"mount"`
+	Rel   string `json:"rel"`
+	Found bool   `json:"found"`
 }
 
 // Swatch is a preset project color.
@@ -151,9 +190,15 @@ type SearchResult struct {
 
 // Project is the client side of the service.
 type Project struct {
-	Mounts      func(ctx context.Context) ([]Mount, error)
-	AddMount    func(ctx context.Context, path string) (Mount, error)
-	RemoveMount func(ctx context.Context, id string) error
+	Mounts         func(ctx context.Context) ([]Mount, error)
+	AddMount       func(ctx context.Context, path string) (Mount, error)
+	CheckNesting   func(ctx context.Context, path string) (NestingCheck, error)
+	MergeMount     func(ctx context.Context, path string) (MergeResult, error)
+	RemoveMount    func(ctx context.Context, id string) error
+	RenameMount    func(ctx context.Context, id, name string) error
+	SetMountPinned func(ctx context.Context, id string, pinned bool) error
+	ReorderMounts  func(ctx context.Context, ids []string) error
+	Resolve        func(ctx context.Context, path string) (ResolveResult, error)
 	// SetMountColor sets a mount's color, "#rrggbb"; "" puts back its
 	// preset.
 	SetMountColor func(ctx context.Context, id, color string) error
@@ -168,30 +213,50 @@ type Config struct {
 
 // savedMount is one entry of mounts.json.
 type savedMount struct {
-	Path  string `json:"path"`
-	Color string `json:"color,omitempty"`
+	Path   string `json:"path"`
+	Name   string `json:"name,omitempty"`
+	Color  string `json:"color,omitempty"`
+	Pinned bool   `json:"pinned,omitempty"`
 }
 
 // Service implements the project service.
 type Service struct {
-	mu     sync.Mutex
-	mounts []Mount
-	colors map[string]string // saved colors by path, for mounts added later
-	save   bool
-	notify func()
-	engine *Engine
-	act    *actions.Service
-	fs     fsplugin.FS
+	mu          sync.Mutex
+	mounts      []Mount
+	colors      map[string]string // saved colors by canonical path, for mounts added later
+	savedNames  map[string]string // user-renamed display names by canonical path
+	savedPinned map[string]bool   // saved pin state by canonical path
+	save        bool
+	notify      func()
+	engine      *Engine
+	act         *actions.Service
+	fs          fsplugin.FS
 }
 
 // New starts from the configured mounts, else the saved list, else the
 // home directory.
 func New(configured []string, save bool, notify func()) *Service {
-	s := &Service{save: save, notify: notify, engine: NewEngine(nil), colors: map[string]string{}}
+	s := &Service{
+		save:        save,
+		notify:      notify,
+		engine:      NewEngine(nil),
+		colors:      map[string]string{},
+		savedNames:  map[string]string{},
+		savedPinned: map[string]bool{},
+	}
 	saved := loadSaved()
 	list := configured
 	for _, m := range saved {
-		s.colors[m.Path] = m.Color
+		key := canonicalPath(m.Path)
+		if m.Color != "" {
+			s.colors[key] = m.Color
+		}
+		if m.Name != "" {
+			s.savedNames[key] = m.Name
+		}
+		if m.Pinned {
+			s.savedPinned[key] = true
+		}
 		if len(configured) == 0 {
 			list = append(list, m.Path)
 		}
@@ -202,7 +267,7 @@ func New(configured []string, save bool, notify func()) *Service {
 		}
 	}
 	for _, p := range list {
-		s.add(p)
+		_, _ = s.add(p, false)
 	}
 	s.persist()
 	return s
@@ -216,38 +281,180 @@ func (s *Service) Mounts(context.Context) ([]Mount, error) {
 }
 
 // AddMount mounts a directory (an already mounted one is returned as is).
+// Nested child or parent directories return ErrNestedChild or ErrNestedParent.
 func (s *Service) AddMount(_ context.Context, path string) (Mount, error) {
-	m, err := s.add(path)
+	res, err := s.add(path, false)
 	if err != nil {
-		return m, err
+		return Mount{}, err
 	}
 	s.persist()
 	if s.notify != nil {
 		s.notify()
 	}
-	return m, nil
+	return res.Mount, nil
+}
+
+// CheckNesting reports whether path overlaps any currently mounted project.
+func (s *Service) CheckNesting(_ context.Context, path string) (NestingCheck, error) {
+	abs, err := validateDir(path)
+	if err != nil {
+		return NestingCheck{}, err
+	}
+	canon := canonicalPath(abs)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.checkNestingLocked(canon), nil
+}
+
+// MergeMount mounts a parent directory and absorbs any existing child mounts
+// inside it, preserving pinned state if any absorbed child was pinned.
+func (s *Service) MergeMount(_ context.Context, path string) (MergeResult, error) {
+	res, err := s.add(path, true)
+	if err != nil {
+		return MergeResult{}, err
+	}
+	s.persist()
+	if s.notify != nil {
+		s.notify()
+	}
+	return res, nil
 }
 
 // RemoveMount unmounts by ID.
 func (s *Service) RemoveMount(_ context.Context, id string) error {
 	s.mu.Lock()
-	idx := -1
-	for i, m := range s.mounts {
-		if m.ID == id {
-			idx = i
-		}
-	}
+	idx := slices.IndexFunc(s.mounts, func(m Mount) bool { return m.ID == id })
 	if idx < 0 {
 		s.mu.Unlock()
 		return fmt.Errorf("Mount %q not found.", id)
 	}
 	s.mounts = append(s.mounts[:idx], s.mounts[idx+1:]...)
+	s.reindexOrderLocked()
 	s.mu.Unlock()
 	s.persist()
 	if s.notify != nil {
 		s.notify()
 	}
 	return nil
+}
+
+// RenameMount changes a mount's display name without touching disk.
+func (s *Service) RenameMount(_ context.Context, id, name string) error {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return errors.New("Project name cannot be empty.")
+	}
+	s.mu.Lock()
+	i := slices.IndexFunc(s.mounts, func(m Mount) bool { return m.ID == id })
+	if i < 0 {
+		s.mu.Unlock()
+		return fmt.Errorf("Mount %q not found.", id)
+	}
+	for j, m := range s.mounts {
+		if j != i && m.Name == name {
+			s.mu.Unlock()
+			return fmt.Errorf("Project name %q is already in use.", name)
+		}
+	}
+	s.mounts[i].Name = name
+	s.savedNames[canonicalPath(s.mounts[i].Path)] = name
+	s.mu.Unlock()
+	s.persist()
+	if s.notify != nil {
+		s.notify()
+	}
+	return nil
+}
+
+// SetMountPinned toggles whether a mount stays pinned in the project list.
+func (s *Service) SetMountPinned(_ context.Context, id string, pinned bool) error {
+	s.mu.Lock()
+	i := slices.IndexFunc(s.mounts, func(m Mount) bool { return m.ID == id })
+	if i < 0 {
+		s.mu.Unlock()
+		return fmt.Errorf("Mount %q not found.", id)
+	}
+	s.mounts[i].Pinned = pinned
+	s.savedPinned[canonicalPath(s.mounts[i].Path)] = pinned
+	s.mu.Unlock()
+	s.persist()
+	if s.notify != nil {
+		s.notify()
+	}
+	return nil
+}
+
+// ReorderMounts reorders mounts to match ids; omitted mounts follow in their
+// existing relative order.
+func (s *Service) ReorderMounts(_ context.Context, ids []string) error {
+	s.mu.Lock()
+	byID := make(map[string]Mount, len(s.mounts))
+	for _, m := range s.mounts {
+		byID[m.ID] = m
+	}
+	seen := make(map[string]bool, len(ids))
+	reordered := make([]Mount, 0, len(s.mounts))
+	for _, id := range ids {
+		m, ok := byID[id]
+		if !ok {
+			s.mu.Unlock()
+			return fmt.Errorf("Mount %q not found.", id)
+		}
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		reordered = append(reordered, m)
+	}
+	for _, m := range s.mounts {
+		if !seen[m.ID] {
+			reordered = append(reordered, m)
+		}
+	}
+	s.mounts = reordered
+	s.reindexOrderLocked()
+	s.mu.Unlock()
+	s.persist()
+	if s.notify != nil {
+		s.notify()
+	}
+	return nil
+}
+
+// Resolve maps a local path to its owning mounted project and relative path.
+func (s *Service) Resolve(_ context.Context, path string) (ResolveResult, error) {
+	if strings.TrimSpace(path) == "" {
+		return ResolveResult{}, nil
+	}
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return ResolveResult{}, err
+	}
+	canon := canonicalPath(abs)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var best Mount
+	var bestCanon string
+	for _, m := range s.mounts {
+		mc := canonicalPath(m.Path)
+		if canon == mc || isSubpath(mc, canon) {
+			if len(mc) > len(bestCanon) {
+				best = m
+				bestCanon = mc
+			}
+		}
+	}
+	if bestCanon == "" {
+		return ResolveResult{}, nil
+	}
+	rel, err := filepath.Rel(bestCanon, canon)
+	if err != nil {
+		return ResolveResult{}, err
+	}
+	if rel == "." {
+		rel = ""
+	}
+	return ResolveResult{Mount: best, Rel: filepath.ToSlash(rel), Found: true}, nil
 }
 
 // SetMountColor sets a mount's color, "#rrggbb"; "" puts back its preset.
@@ -263,7 +470,7 @@ func (s *Service) SetMountColor(_ context.Context, id, color string) error {
 	}
 	m := &s.mounts[i]
 	m.Color = cmp.Or(strings.ToLower(color), PresetColor(m.Name))
-	s.colors[m.Path] = m.Color
+	s.colors[canonicalPath(m.Path)] = m.Color
 	s.mu.Unlock()
 	s.persist()
 	if s.notify != nil {
@@ -345,7 +552,12 @@ func (s *Service) persist() {
 	s.mu.Lock()
 	list := make([]savedMount, len(s.mounts))
 	for i, m := range s.mounts {
-		list[i] = savedMount{Path: m.Path, Color: m.Color}
+		list[i] = savedMount{
+			Path:   m.Path,
+			Name:   s.savedNames[canonicalPath(m.Path)],
+			Color:  m.Color,
+			Pinned: m.Pinned,
+		}
 	}
 	s.mu.Unlock()
 	data, _ := json.MarshalIndent(map[string]any{"mounts": list}, "", "  ")
@@ -353,51 +565,149 @@ func (s *Service) persist() {
 }
 
 // add appends a mount unless its path is already mounted; s.mu is not held.
-func (s *Service) add(path string) (Mount, error) {
-	abs, err := filepath.Abs(path)
+func (s *Service) add(path string, allowMerge bool) (MergeResult, error) {
+	abs, err := validateDir(path)
 	if err != nil {
-		return Mount{}, err
+		return MergeResult{}, err
 	}
-	abs = filepath.Clean(abs)
-	st, err := os.Stat(abs)
-	if err != nil {
-		return Mount{}, err
-	}
-	if !st.IsDir() {
-		return Mount{}, fmt.Errorf("%s is not a directory", abs)
-	}
+	canon := canonicalPath(abs)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for _, m := range s.mounts {
-		if m.Path == abs {
-			return m, nil
+	chk := s.checkNestingLocked(canon)
+	switch chk.Kind {
+	case NestingSame:
+		return MergeResult{Mount: chk.Parent}, nil
+	case NestingChild:
+		return MergeResult{}, fmt.Errorf("%w: %s is inside %q", ErrNestedChild, abs, chk.Parent.Name)
+	case NestingParent:
+		if !allowMerge {
+			names := make([]string, len(chk.Contained))
+			for i, m := range chk.Contained {
+				names[i] = m.Name
+			}
+			return MergeResult{}, fmt.Errorf("%w: %s contains %s", ErrNestedParent, abs, strings.Join(names, ", "))
 		}
 	}
-	name := filepath.Base(abs)
-	if home, err := os.UserHomeDir(); err == nil && filepath.Clean(home) == abs {
-		name = "Home"
+	var merged []Mount
+	pinned := s.savedPinned[canon]
+	if chk.Kind == NestingParent {
+		merged = chk.Contained
+		absorbed := make(map[string]bool, len(merged))
+		for _, m := range merged {
+			absorbed[m.ID] = true
+			if m.Pinned {
+				pinned = true
+			}
+		}
+		kept := s.mounts[:0]
+		for _, m := range s.mounts {
+			if !absorbed[m.ID] {
+				kept = append(kept, m)
+			}
+		}
+		s.mounts = kept
 	}
-	base, n := name, 2
+	name := s.assignNameLocked(abs, canon)
+	id := s.uniqueIDLocked(name)
+	color := s.colors[canon]
+	if !hexColor.MatchString(color) {
+		color = PresetColor(name)
+	}
+	m := Mount{
+		ID:     id,
+		Name:   name,
+		Path:   abs,
+		Color:  color,
+		Pinned: pinned,
+		Order:  len(s.mounts),
+	}
+	s.mounts = append(s.mounts, m)
+	s.reindexOrderLocked()
+	m.Order = len(s.mounts) - 1
+	return MergeResult{Mount: m, Merged: merged}, nil
+}
+
+func (s *Service) checkNestingLocked(canon string) NestingCheck {
+	var contained []Mount
+	for _, m := range s.mounts {
+		mc := canonicalPath(m.Path)
+		switch {
+		case canon == mc:
+			return NestingCheck{Kind: NestingSame, Parent: m}
+		case isSubpath(mc, canon):
+			return NestingCheck{Kind: NestingChild, Parent: m}
+		case isSubpath(canon, mc):
+			contained = append(contained, m)
+		}
+	}
+	if len(contained) > 0 {
+		return NestingCheck{Kind: NestingParent, Contained: contained}
+	}
+	return NestingCheck{Kind: NestingNone}
+}
+
+func (s *Service) assignNameLocked(abs, canon string) string {
+	if saved := strings.TrimSpace(s.savedNames[canon]); saved != "" && !s.nameTaken(saved) {
+		return saved
+	}
+	base := defaultBaseName(abs, canon)
+	if !s.nameTaken(base) {
+		return base
+	}
+	// Disambiguate colliding unnamed mounts with parent directory segments.
+	if idx := slices.IndexFunc(s.mounts, func(m Mount) bool { return m.Name == base }); idx >= 0 {
+		existingCanon := canonicalPath(s.mounts[idx].Path)
+		if s.savedNames[existingCanon] == "" {
+			oldQ, newQ := disambiguateParents(s.mounts[idx].Path, abs)
+			if oldQ != "" {
+				candidate := fmt.Sprintf("%s (%s)", base, oldQ)
+				if !s.nameTaken(candidate) {
+					s.mounts[idx].Name = candidate
+				}
+			}
+			if newQ != "" {
+				candidate := fmt.Sprintf("%s (%s)", base, newQ)
+				if !s.nameTaken(candidate) {
+					return candidate
+				}
+			}
+		}
+	}
+	if parent := parentQualifier(abs, 1); parent != "" {
+		candidate := fmt.Sprintf("%s (%s)", base, parent)
+		if !s.nameTaken(candidate) {
+			return candidate
+		}
+	}
+	name, n := base, 2
 	for s.nameTaken(name) {
 		name = base + "-" + strconv.Itoa(n)
 		n++
 	}
-	color := s.colors[abs]
-	if !hexColor.MatchString(color) {
-		color = PresetColor(name)
+	return name
+}
+
+func (s *Service) uniqueIDLocked(base string) string {
+	id, n := base, 2
+	for s.idTaken(id) {
+		id = base + "-" + strconv.Itoa(n)
+		n++
 	}
-	m := Mount{ID: name, Name: name, Path: abs, Color: color}
-	s.mounts = append(s.mounts, m)
-	return m, nil
+	return id
+}
+
+func (s *Service) idTaken(id string) bool {
+	return slices.ContainsFunc(s.mounts, func(m Mount) bool { return m.ID == id })
+}
+
+func (s *Service) reindexOrderLocked() {
+	for i := range s.mounts {
+		s.mounts[i].Order = i
+	}
 }
 
 func (s *Service) nameTaken(name string) bool {
-	for _, m := range s.mounts {
-		if m.Name == name {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(s.mounts, func(m Mount) bool { return m.Name == name })
 }
 
 func (s *Service) mountByID(id string) (Mount, bool) {
@@ -490,8 +800,8 @@ func PresetColor(name string) string {
 	return Palette[h.Sum32()%uint32(len(Palette))].Color
 }
 
-// loadSaved reads mounts.json: a list of {path, color}, or of bare paths
-// as before project colors.
+// loadSaved reads mounts.json: a list of {path, name, color, pinned}, or of
+// bare paths as before project metadata.
 func loadSaved() []savedMount {
 	data, err := os.ReadFile(paths.MountsPath())
 	if err != nil {
@@ -514,4 +824,91 @@ func loadSaved() []savedMount {
 		}
 	}
 	return out
+}
+
+func validateDir(path string) (string, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	abs = filepath.Clean(abs)
+	st, err := os.Stat(abs)
+	if err != nil {
+		return "", err
+	}
+	if !st.IsDir() {
+		return "", fmt.Errorf("%s is not a directory", abs)
+	}
+	return abs, nil
+}
+
+// canonicalPath resolves symlinks on path (or its deepest existing ancestor) so
+// equality, nesting, and Resolve checks cannot be bypassed by symlinked roots.
+func canonicalPath(p string) string {
+	clean := filepath.Clean(p)
+	if resolved, err := filepath.EvalSymlinks(clean); err == nil {
+		return filepath.Clean(resolved)
+	}
+	// Walk up until an existing ancestor resolves, then reattach the tail.
+	var tail []string
+	cur := clean
+	for {
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			return clean
+		}
+		tail = append(tail, filepath.Base(cur))
+		cur = parent
+		if resolved, err := filepath.EvalSymlinks(cur); err == nil {
+			slices.Reverse(tail)
+			parts := append([]string{filepath.Clean(resolved)}, tail...)
+			return filepath.Join(parts...)
+		}
+	}
+}
+
+// isSubpath reports whether target is strictly inside dir.
+func isSubpath(dir, target string) bool {
+	rel, err := filepath.Rel(dir, target)
+	if err != nil || rel == "." || rel == ".." {
+		return false
+	}
+	return !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
+func defaultBaseName(abs, canon string) string {
+	if home, err := os.UserHomeDir(); err == nil && canonicalPath(home) == canon {
+		return "Home"
+	}
+	return filepath.Base(abs)
+}
+
+func disambiguateParents(pathA, pathB string) (string, string) {
+	for depth := 1; depth <= 6; depth++ {
+		qa := parentQualifier(pathA, depth)
+		qb := parentQualifier(pathB, depth)
+		if qa != "" && qb != "" && qa != qb {
+			return qa, qb
+		}
+	}
+	return parentQualifier(pathA, 1), parentQualifier(pathB, 1)
+}
+
+func parentQualifier(p string, depth int) string {
+	var parts []string
+	cur := filepath.Dir(filepath.Clean(p))
+	for range depth {
+		base := filepath.Base(cur)
+		if base == "" || base == "." || base == string(filepath.Separator) {
+			break
+		}
+		parts = append(parts, base)
+		next := filepath.Dir(cur)
+		if next == cur {
+			break
+		}
+		cur = next
+	}
+	slices.Reverse(parts)
+	return strings.Join(parts, "/")
 }
