@@ -6,9 +6,11 @@ import (
 	"strings"
 
 	"github.com/cunninghamcard-bit/acard-ui/components/button"
+	"github.com/cunninghamcard-bit/acard-ui/components/contextmenu"
 	"github.com/cunninghamcard-bit/acard-ui/components/input"
 	"github.com/cunninghamcard-bit/acard-ui/components/tooltip"
 	"github.com/cunninghamcard-bit/acard-ui/icon"
+	"github.com/cunninghamcard-bit/acard-ui/tokens"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
@@ -463,10 +465,43 @@ func (ws *Workspace) addressBar(c *ui.Context) {
 		if ok && tt.Actions != nil {
 			tt.Actions(c, tp)
 		}
-		aui.IconMenu(c, aui.IconMenuProps{Label: "More options", Icon: auiicon.Must("ellipsis-vertical"), End: true,
-			Items: ws.paneMenu(p, tb, tt)})
+		ws.moreMenu(c, p, tb, tt)
 	}
 	aui.AddressBar(c, props)
+}
+
+// moreMenu is the address bar's More options: Arc's context menu on a bare
+// ellipsis, which opens on a press of the target it wraps
+// (WorkspaceLeaf.onOpenTabHeaderMenu). Arc's dropdown menu is a bordered
+// chip carrying a label and a chevron, which the address bar's trailer has
+// no room for, and a popover would hand-roll the rows the context menu
+// already draws.
+func (ws *Workspace) moreMenu(c *ui.Context, p *pane, tb *tab, tt tabtypes.TabType) {
+	tok := tokens.TokensOf(c)
+	var items []contextmenu.ContextMenuItem
+	for _, it := range ws.paneMenu(p, tb, tt) {
+		if it.Separator {
+			continue
+		}
+		item := contextmenu.ContextMenuItem{Label: it.Label, OnSelect: it.OnClick, Disabled: it.Disabled,
+			Destructive: it.Danger, Checked: it.Checked}
+		if it.Icon != nil {
+			glyph := it.Icon
+			item.Icon = func() { ui.Icon(c, glyph).Size(16, 16) }
+		}
+		items = append(items, item)
+	}
+	// Arc's context menu has no separator field, so the pane menu's groups
+	// run together; the rows keep their icons, checks and danger tint.
+	menu := contextmenu.ContextMenu(c, nil, contextmenu.ContextMenuProps{Label: "More options", Items: items,
+		Children: func() {
+			ui.Row(c).Size(24, 24).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+				ui.Icon(c, icon.Ellipsis.SVG()).Size(16, 16).TextColor(tok.TextSecondary)
+			})
+		}})
+	// No Key on the target: rekeying the element the component keeps its
+	// open state on opens and closes the menu in the same frame.
+	tooltip.Tooltip(c, menu, tooltip.TooltipProps{Text: "More options"})
 }
 
 // tabMenu is a tab's context menu: Close and Close others, then More

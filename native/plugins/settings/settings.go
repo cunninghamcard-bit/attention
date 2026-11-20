@@ -11,9 +11,11 @@ import (
 
 	"github.com/arcships/rutis/go/rutis"
 	"github.com/cunninghamcard-bit/acard-ui/components/button"
+	"github.com/cunninghamcard-bit/acard-ui/components/dialog"
 	"github.com/cunninghamcard-bit/acard-ui/components/emptystate"
 	"github.com/cunninghamcard-bit/acard-ui/components/searchfield"
 	"github.com/cunninghamcard-bit/acard-ui/icon"
+	"github.com/cunninghamcard-bit/acard-ui/tokens"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
@@ -261,13 +263,21 @@ func (s *Settings) View(c *ui.Context) {
 	}
 	winW, winH := c.Size()
 	w, h := min(winW*0.9, 900), min(winH*0.85, 700)
-	aui.Dialog(c, aui.DialogProps{Open: &s.open, Key: ID, Title: title, Width: w, MaxHeight: h, Flush: true, Body: func(c *ui.Context) {
+	// The dialog's own header and body take their room out of the panel
+	// (dialog's .header and .body): four --space-6 paddings, the title's
+	// line, and the header's hairline.
+	tok := tokens.TokensOf(c)
+	body := max(h-(4*tok.Space6+tok.TextLg*tok.LeadingBody+1), 240)
+	panel := dialog.Dialog(c, &s.open, dialog.DialogProps{Title: title, Children: func() {
 		if c.Shortcut(ui.Cmd, ui.KeyComma) {
 			s.open = false
 			return
 		}
-		s.body(c, options, core, cur, w, h)
+		s.body(c, options, core, cur, w, body)
 	}})
+	// The settings surface is as wide as the window allows, where Arc's
+	// dialog is min(100vw - --space-8, 440).
+	panel.Width(w).MaxHeight(h)
 }
 
 func (s *Settings) saver(file string) *persist.Saver {

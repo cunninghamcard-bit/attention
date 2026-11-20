@@ -68,7 +68,7 @@ func TestOpenWithMatchSelectsIt(t *testing.T) {
 	}
 }
 
-// Regression: a Key set on the IconMenu's element left More options never
+// Regression: a Key set on More options' own element left it never
 // opening; and Split right revealed the tab it duplicates, leaving the new
 // group empty.
 func TestMoreOptionsOpensAndSplits(t *testing.T) {

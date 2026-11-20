@@ -19,6 +19,7 @@ import (
 	"github.com/cunninghamcard-bit/acard-ui/components/button"
 	"github.com/cunninghamcard-bit/acard-ui/components/emptystate"
 	"github.com/cunninghamcard-bit/acard-ui/components/popover"
+	"github.com/cunninghamcard-bit/acard-ui/components/skeleton"
 	"github.com/cunninghamcard-bit/acard-ui/components/tooltip"
 	"github.com/cunninghamcard-bit/acard-ui/icon"
 	"github.com/egoist/mygo"
@@ -475,7 +476,9 @@ func (tr *Tree) view(c *ui.Context) {
 	tr.follow(current)
 	ui.Column(c).Fill().Children(func() {
 		if !tr.mountsLoaded {
-			ui.Text(c, "Loading…").TextColor(t.TextMuted).Padding(8, 12)
+			ui.Box(c).Padding(10, 12).Children(func() {
+				skeleton.Skeleton(c, skeleton.SkeletonProps{Label: "Loading the projects", Lines: 4})
+			})
 			return
 		}
 		tr.contextBanner(c)

@@ -21,6 +21,7 @@ import (
 	"github.com/cunninghamcard-bit/acard-ui/components/emptystate"
 	"github.com/cunninghamcard-bit/acard-ui/components/hovercard"
 	"github.com/cunninghamcard-bit/acard-ui/components/popover"
+	"github.com/cunninghamcard-bit/acard-ui/components/skeleton"
 	"github.com/cunninghamcard-bit/acard-ui/icon"
 	"github.com/egoist/mygo/ui"
 
@@ -269,7 +270,9 @@ func (p *Pane) view(c *ui.Context, _ slots.PanelProps) {
 			return
 		}
 		if p.loading {
-			ui.Text(c, "Loading…").TextColor(t.TextMuted).Padding(8, 12)
+			ui.Box(c).Padding(10, 12).Children(func() {
+				skeleton.Skeleton(c, skeleton.SkeletonProps{Label: "Loading the backlinks", Lines: 4})
+			})
 			return
 		}
 		if len(p.results) == 0 {
@@ -383,7 +386,9 @@ func (p *Pane) previewCard(c *ui.Context, b *indexplugin.Backlink) {
 		entry := p.ensurePreview(b.Path)
 		switch {
 		case entry.loading:
-			ui.Text(c, "Loading preview…").FontSize(12).TextColor(t.TextMuted)
+			ui.Box(c).Padding(4, 0).Children(func() {
+				skeleton.Skeleton(c, skeleton.SkeletonProps{Label: "Loading the preview", Lines: 2})
+			})
 		case entry.err != "":
 			ui.Text(c, entry.err).FontSize(12).TextColor(t.Danger)
 		case entry.snippet == "":

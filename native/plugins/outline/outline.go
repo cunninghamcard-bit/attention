@@ -10,6 +10,7 @@ import (
 
 	"github.com/arcships/rutis/go/rutis"
 	"github.com/cunninghamcard-bit/acard-ui/components/emptystate"
+	"github.com/cunninghamcard-bit/acard-ui/components/skeleton"
 	"github.com/cunninghamcard-bit/acard-ui/components/tocprogress"
 	"github.com/cunninghamcard-bit/acard-ui/icon"
 	"github.com/egoist/mygo/ui"
@@ -222,7 +223,9 @@ func (p *Pane) view(c *ui.Context, _ slots.PanelProps) {
 			return
 		}
 		if p.loading {
-			ui.Text(c, "Loading…").TextColor(t.TextMuted).Padding(8, 12)
+			ui.Box(c).Padding(10, 12).Children(func() {
+				skeleton.Skeleton(c, skeleton.SkeletonProps{Label: "Loading the outline", Lines: 4})
+			})
 			return
 		}
 		if len(p.headings) == 0 {
