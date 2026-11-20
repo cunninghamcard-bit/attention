@@ -1021,11 +1021,13 @@ func (tr *Tree) heading(c *ui.Context) {
 	}
 	trigger.Children(func() {
 		ui.Text(c, title).FontSize(13).FontWeight(600).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
-		ui.Icon(c, icon.ChevronDown.SVG()).Size(12, 12).TextColor(t.TextMuted).Shrink(0)
+		// The up-down pair, not a chevron: the section header already draws
+		// a disclosure triangle beside it, and a second chevron read as the
+		// same fold.
+		ui.Icon(c, icon.ChevronsUpDown.SVG()).Size(12, 12).TextColor(t.TextMuted).Shrink(0)
 	})
-	if trigger.Clicked() {
-		tr.switcherOpen = !tr.switcherOpen
-	}
+	// Popover toggles tr.switcherOpen on a press on the trigger itself
+	// (Radix's PopoverTrigger), so a toggle here would cancel it out.
 	popover.Popover(c.Key("filetree:switcher"), trigger, &tr.switcherOpen, popover.PopoverProps{
 		Label: "Switch project",
 		Panel: func(panel ui.Element) ui.Element { return panel.MinWidth(180).Padding(4) },

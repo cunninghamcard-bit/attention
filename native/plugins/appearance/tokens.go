@@ -11,9 +11,20 @@ import (
 // colors, and d's row step.
 func tokens(t Theme, d density) *aui.Tokens {
 	text, accent, red := t.color("white"), t.color("blue"), t.color("red")
+	page := t.color("black")
 	secondary, border := t.color("grey_fg2"), text.Alpha(0.125)
 	if t.Dark {
 		secondary, border = text.Alpha(0.6), t.color("grey")
+	} else {
+		// A light palette keeps its greys a few steps from its page: grey_fg2
+		// and a 12.5% ink read as disabled text and as no divider at all.
+		// Both are lifted to their floor, hue and translucency kept.
+		secondary = legible(secondary, text, page, mutedTextContrast)
+		border = legible(border, text, page, hairlineContrast)
+	}
+	subtle := border.Alpha(subtleHairlineRatio)
+	if !t.Dark {
+		subtle = legible(subtle, text, page, subtleHairlineFloor)
 	}
 	muted := t.pick("darker_black", "one_bg3")
 	black := ui.RGBA(0, 0, 0, 1)
@@ -22,7 +33,7 @@ func tokens(t Theme, d density) *aui.Tokens {
 		BgOverlay: t.pick("black", "black2"), BgField: t.pick("darker_black", "one_bg2"), BgInverse: text,
 		Text: text, TextSecondary: secondary, TextTertiary: t.color("grey_fg"),
 		TextOnAccent: t.color("black"), TextInverse: t.color("black"), TextLink: accent,
-		BorderSubtle: border.Alpha(0.6), Border: border, BorderStrong: border, BorderFocus: accent.Alpha(0.25),
+		BorderSubtle: subtle, Border: border, BorderStrong: border, BorderFocus: accent.Alpha(0.25),
 		FillHover: muted.Alpha(0.5), FillPressed: muted, FillSelected: accent.Alpha(0.1), FillAccent: accent.Alpha(0.1),
 		AccentFill: accent, AccentFillHover: accent.Alpha(0.9), AccentFillPressed: accent.Alpha(0.8),
 		AccentBorder: accent.Alpha(0.55),

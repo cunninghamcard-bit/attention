@@ -398,7 +398,7 @@ func (l *Layout) sidebar(c *ui.Context) {
 				shown.View(c, slots.PanelProps{Reveal: l.reveals[shown.ID]})
 			})
 		}
-		ui.Row(c).Height(24).Shrink(0).FillWidth().PaddingX(8).Gap(10).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).Height(24).Shrink(0).FillWidth().PaddingX(8).Gap(4).AlignItems(ui.Center).Children(func() {
 			if head.Status != nil {
 				head.Status(c)
 			}

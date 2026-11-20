@@ -77,13 +77,21 @@ func project(k *aui.Tokens, dark bool, s Settings, d density) *ui.Theme {
 // that a buffer and its card are one surface.
 func buildEditor(u *ui.Theme, k *aui.Tokens, t Theme, s Settings) *editor.Theme {
 	b := t.base16
+	ink, page := t.color("white"), k.BgPage
 	ed := editor.DefaultTheme(u)
 	ed.Background, ed.Text, ed.Cursor = k.BgPage, b[5], b[5]
-	ed.LineNumber, ed.ActiveLineNumber, ed.ActiveLine = t.color("grey"), t.color("white"), t.color("black2")
+	// grey_fg and grey carry the comments and the line numbers, and a
+	// palette can leave them a step or two from its page: lifted to their
+	// floor they stay legible without competing with the code's own
+	// tokens, which sit several ratios higher.
+	comment := legible(t.color("grey_fg"), ink, page, editorCommentContrast)
+	numbers := legible(t.color("grey"), ink, page, lineNumberContrast)
+	guide := legible(t.color("line"), ink, page, indentGuideContrast)
+	ed.LineNumber, ed.ActiveLineNumber, ed.ActiveLine = numbers, t.color("white"), t.color("black2")
 	ed.Selection, ed.InactiveSelection = b[2], b[2].Alpha(0.6)
 	ed.Match, ed.CurrentMatch, ed.Occurrence = b[0xA].Alpha(0.3), b[9].Alpha(0.45), b[2].Alpha(0.6)
-	ed.MatchingBracket = t.color("grey")
-	ed.IndentGuide, ed.ActiveIndentGuide, ed.WrapGuide = t.color("line"), t.color("grey"), t.color("line")
+	ed.MatchingBracket = numbers
+	ed.IndentGuide, ed.ActiveIndentGuide, ed.WrapGuide = guide, numbers, guide
 	ed.Whitespace = b[3]
 	ed.Error, ed.Warning, ed.Info, ed.Hint = t.color("red"), t.color("yellow"), t.color("green"), t.color("purple")
 	ed.Added, ed.Deleted, ed.Modified = t.color("green"), t.color("red"), t.color("yellow")
@@ -91,7 +99,7 @@ func buildEditor(u *ui.Theme, k *aui.Tokens, t Theme, s Settings) *editor.Theme 
 	for kind, i := range syntax {
 		ed.Tokens[kind].Color = b[i]
 	}
-	ed.Tokens[editor.TokenComment] = editor.TokenStyle{Color: t.color("grey_fg"), Italic: s.ItalicComments}
+	ed.Tokens[editor.TokenComment] = editor.TokenStyle{Color: comment, Italic: s.ItalicComments}
 	ed.Tokens[editor.TokenInserted].Color = t.color("green")
 	ed.Tokens[editor.TokenDeleted].Color = t.color("red")
 	ed.Tokens[editor.TokenInvalid].Color = t.color("red")

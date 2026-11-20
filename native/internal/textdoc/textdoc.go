@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/cunninghamcard-bit/acard-ui/components/popover"
+	"github.com/cunninghamcard-bit/acard-ui/icon"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
@@ -360,12 +361,15 @@ func (d *Doc) StatusControls(c *ui.Context, id int, s appearance.Settings) {
 	}
 	d.Cursor(c)
 	t := c.Theme()
-	tabBtn := ui.Row(c).Key(fmt.Sprintf("status-tab-%d", id)).Padding(2, 6).Radius(4).Cursor(ui.CursorPointer)
+	// The bar is one 24 DIP row under a 248 DIP sidebar: each label is a
+	// single line, and the controls keep a narrow padding and gap, so the
+	// four of them fit the row instead of wrapping into two.
+	tabBtn := ui.Row(c).Key(fmt.Sprintf("status-tab-%d", id)).Padding(2, 4).Radius(4).Cursor(ui.CursorPointer)
 	if tabBtn.Hovered() {
 		tabBtn.Background(t.SurfaceHover)
 	}
 	tabBtn.Children(func() {
-		ui.Text(c, fmt.Sprintf("Spaces: %d", d.EffectiveTabSize(s))).FontSize(12).TextColor(t.TextMuted)
+		ui.Text(c, fmt.Sprintf("Spaces: %d", d.EffectiveTabSize(s))).FontSize(12).TextColor(t.TextMuted).SingleLine()
 	})
 	if tabBtn.Clicked() {
 		d.CycleTabSize(s)
@@ -386,12 +390,12 @@ func (d *Doc) StatusControls(c *ui.Context, id int, s appearance.Settings) {
 	if d.EffectiveWrap(s) {
 		wrapLabel = "Wrap: On"
 	}
-	wrapBtn := ui.Row(c).Key(fmt.Sprintf("status-wrap-%d", id)).Padding(2, 6).Radius(4).Cursor(ui.CursorPointer)
+	wrapBtn := ui.Row(c).Key(fmt.Sprintf("status-wrap-%d", id)).Padding(2, 4).Radius(4).Cursor(ui.CursorPointer)
 	if wrapBtn.Hovered() {
 		wrapBtn.Background(t.SurfaceHover)
 	}
 	wrapBtn.Children(func() {
-		ui.Text(c, wrapLabel).FontSize(12).TextColor(t.TextMuted)
+		ui.Text(c, wrapLabel).FontSize(12).TextColor(t.TextMuted).SingleLine()
 	})
 	if wrapBtn.Clicked() {
 		d.ToggleWrap(s)
@@ -401,16 +405,20 @@ func (d *Doc) StatusControls(c *ui.Context, id int, s appearance.Settings) {
 	if l := d.Ed.Buffer.Language(); l != nil {
 		curLang = l.Name
 	}
-	langTrigger := ui.Row(c).Key(fmt.Sprintf("status-lang-%d", id)).Padding(2, 6).Radius(4).Cursor(ui.CursorPointer)
+	// The chevron is what says the label opens something: without it the
+	// language reads as another static reading of the bar, like the cursor
+	// beside it.
+	langTrigger := ui.Row(c).Key(fmt.Sprintf("status-lang-%d", id)).Padding(2, 4).Radius(4).Gap(3).
+		AlignItems(ui.Center).Cursor(ui.CursorPointer)
 	if langTrigger.Hovered() {
 		langTrigger.Background(t.SurfaceHover)
 	}
 	langTrigger.Children(func() {
-		ui.Text(c, curLang).FontSize(12).TextColor(t.TextMuted)
+		ui.Text(c, curLang).FontSize(12).TextColor(t.TextMuted).SingleLine()
+		ui.Icon(c, icon.ChevronDown.SVG()).Size(11, 11).TextColor(t.TextMuted).Shrink(0)
 	})
-	if langTrigger.Clicked() {
-		d.langOpen = !d.langOpen
-	}
+	// Popover toggles d.langOpen on a press on the trigger itself (Radix's
+	// PopoverTrigger), so a toggle here would close what it just opened.
 	popover.Popover(c.Key(fmt.Sprintf("status-lang-pop-%d", id)), langTrigger, &d.langOpen, popover.PopoverProps{
 		Label: "Language mode",
 		Side:  popover.PopoverTop,
