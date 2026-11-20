@@ -156,6 +156,7 @@ func Rows(profile string, mounts []string, extra ...*rutis.Definition) (rows []m
 	out := append([]map[string]any{
 		{"id": "shell", "name": "go:shell"},
 		{"id": "slots", "name": "go:slots"},
+		{"id": "notice", "name": "go:notice"},
 		{"id": "resources", "name": "go:resources"},
 	}, append(base,
 		map[string]any{"id": "fileresource", "name": "go:fileresource"},

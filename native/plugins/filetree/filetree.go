@@ -28,6 +28,7 @@ import (
 	"github.com/cunninghamcard-bit/attention/native/plugins/appearance"
 	fsplugin "github.com/cunninghamcard-bit/attention/native/plugins/fs"
 	"github.com/cunninghamcard-bit/attention/native/plugins/layout"
+	"github.com/cunninghamcard-bit/attention/native/plugins/notice"
 	projectplugin "github.com/cunninghamcard-bit/attention/native/plugins/project"
 	"github.com/cunninghamcard-bit/attention/native/plugins/shell"
 	"github.com/cunninghamcard-bit/attention/native/plugins/slots"
@@ -46,7 +47,7 @@ const (
 // Plugin registers the Files panel while loaded.
 var Plugin = rutis.Define(rutis.Plugin[struct{}]{
 	Name:   "filetree",
-	Inject: []string{"shell", "slots", "layout", "workspace", "fs", "project", "actions", "appearance"},
+	Inject: []string{"shell", "slots", "layout", "workspace", "fs", "project", "actions", "appearance", "notice"},
 	Apply: func(rctx *rutis.Ctx, _ struct{}) error {
 		var (
 			sh      *shell.Shell
@@ -57,6 +58,7 @@ var Plugin = rutis.Define(rutis.Plugin[struct{}]{
 			project projectplugin.Project
 			act     *actions.Service
 			app     *appearance.Appearance
+			nt      *notice.Service
 		)
 		if err := rctx.Use("shell", &sh); err != nil {
 			return err
@@ -82,19 +84,24 @@ var Plugin = rutis.Define(rutis.Plugin[struct{}]{
 		if err := rctx.Use("appearance", &app); err != nil {
 			return err
 		}
+		if err := rctx.Use("notice", &nt); err != nil {
+			return err
+		}
 		ctx, cancel := context.WithCancel(context.Background())
 		tr := newTree(ctx, fs, sh.Update)
 		tr.ws = ws
 		tr.act = act
 		tr.app = app
 		tr.project = project
+		tr.notify = nt
 
 		reloadMounts := func() {
 			go func() {
 				ms, err := project.Mounts(ctx)
 				if err != nil {
 					if ctx.Err() == nil {
-						sh.Update(func() { tr.mountsLoaded, tr.notice = true, err.Error() })
+						sh.Update(func() { tr.mountsLoaded = true })
+						tr.fail("Failed to load projects", err.Error())
 					}
 					return
 				}
@@ -119,8 +126,7 @@ var Plugin = rutis.Define(rutis.Plugin[struct{}]{
 		})
 		rctx.On(fsplugin.WatchErrorEvent, func(_ context.Context, args ...any) (any, error) {
 			if len(args) > 0 {
-				msg := fmt.Sprint(args[0])
-				sh.Update(func() { tr.notice = msg })
+				tr.warn("File watcher", fmt.Sprint(args[0]))
 			}
 			return nil, nil
 		})
@@ -158,6 +164,7 @@ type Tree struct {
 	ws      *workspace.Workspace
 	act     *actions.Service
 	project projectplugin.Project
+	notify  *notice.Service
 	post    func(func())
 	watches *watchq.Queue
 
@@ -166,7 +173,6 @@ type Tree struct {
 	dirs           map[string]*dirNode
 	rows           []treeRow
 	rowsDirty      bool
-	notice         string // a watch error
 	active         string // the active tab's file, as last followed
 	activeMount    string // mount path owning active, "" when none or Other
 	browsing       string // mount path currently browsed in the tree, "" for all mounts
@@ -183,8 +189,20 @@ func newTree(ctx context.Context, fs fsplugin.FS, post func(func())) *Tree {
 	tr := &Tree{ctx: ctx, fs: fs, post: post, dirs: map[string]*dirNode{}, rowsDirty: true}
 	// A refused watch stays counted: collapsing gives it back and
 	// expanding again retries it (watchq).
-	tr.watches = watchq.New(ctx, fs, post, func(_, msg string) { tr.notice = msg })
+	tr.watches = watchq.New(ctx, fs, post, func(_, msg string) { tr.warn("File watcher", msg) })
 	return tr
+}
+
+func (tr *Tree) warn(title, msg string) {
+	if tr.notify != nil && msg != "" {
+		tr.notify.Warning(title, msg)
+	}
+}
+
+func (tr *Tree) fail(title, msg string) {
+	if tr.notify != nil && msg != "" {
+		tr.notify.Error(title, msg)
+	}
 }
 
 func (tr *Tree) setMounts(ms []projectplugin.Mount) {
@@ -455,9 +473,6 @@ func (tr *Tree) view(c *ui.Context) {
 	}
 	tr.follow(current)
 	ui.Column(c).Fill().Children(func() {
-		if tr.notice != "" {
-			ui.Text(c, tr.notice).FontSize(11).TextColor(t.Warning).Padding(4, 12)
-		}
 		if !tr.mountsLoaded {
 			ui.Text(c, "Loading…").TextColor(t.TextMuted).Padding(8, 12)
 			return
@@ -552,7 +567,7 @@ func (tr *Tree) folders(c *ui.Context, remove func(context.Context, string) erro
 					Children: func() { ui.Text(c, "Remove") }}).Clicked() {
 					go func() {
 						if err := remove(tr.ctx, id); err != nil && tr.ctx.Err() == nil {
-							tr.post(func() { tr.notice = err.Error() })
+							tr.fail("Project", err.Error())
 						}
 					}()
 				}
@@ -567,7 +582,7 @@ func (tr *Tree) folders(c *ui.Context, remove func(context.Context, string) erro
 		if cmd := tr.act.Lookup("workspace:add-folder"); cmd != nil {
 			go func() {
 				if _, err := cmd.Run(tr.ctx, actions.Args{Params: map[string]string{}}); err != nil && tr.ctx.Err() == nil {
-					tr.post(func() { tr.notice = err.Error() })
+					tr.fail("Project", err.Error())
 				}
 			}()
 		}
@@ -728,7 +743,7 @@ func (tr *Tree) addAsProject(dir string) {
 	}
 	go func() {
 		if _, err := tr.project.AddMount(tr.ctx, dir); err != nil && tr.ctx.Err() == nil {
-			tr.post(func() { tr.notice = err.Error() })
+			tr.fail("Project", err.Error())
 		}
 	}()
 }
@@ -843,7 +858,7 @@ func (tr *Tree) actions(c *ui.Context) {
 		if cmd := tr.act.Lookup("workspace:add-folder"); cmd != nil {
 			go func() {
 				if _, err := cmd.Run(tr.ctx, actions.Args{Params: map[string]string{}}); err != nil && tr.ctx.Err() == nil {
-					tr.post(func() { tr.notice = err.Error() })
+					tr.fail("Project", err.Error())
 				}
 			}()
 		}
@@ -900,7 +915,7 @@ func (tr *Tree) setColor(id, color string) {
 	}
 	go func() {
 		if err := tr.project.SetMountColor(tr.ctx, id, color); err != nil && tr.ctx.Err() == nil {
-			tr.post(func() { tr.notice = err.Error() })
+			tr.fail("Project", err.Error())
 		}
 	}()
 }
