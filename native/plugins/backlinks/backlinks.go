@@ -15,15 +15,18 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/arcships/rutis/go/rutis"
 	"github.com/cunninghamcard-bit/acard-ui/components/emptystate"
-	"github.com/cunninghamcard-bit/acard-ui/components/tooltip"
+	"github.com/cunninghamcard-bit/acard-ui/components/hovercard"
+	"github.com/cunninghamcard-bit/acard-ui/components/popover"
 	"github.com/cunninghamcard-bit/acard-ui/icon"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/cunninghamcard-bit/attention/native/plugins/actions"
 	"github.com/cunninghamcard-bit/attention/native/plugins/appearance"
+	fsplugin "github.com/cunninghamcard-bit/attention/native/plugins/fs"
 	indexplugin "github.com/cunninghamcard-bit/attention/native/plugins/index"
 	"github.com/cunninghamcard-bit/attention/native/plugins/layout"
 	"github.com/cunninghamcard-bit/attention/native/plugins/shell"
@@ -40,12 +43,16 @@ const (
 
 	// webKind is the web viewer's tab kind.
 	webKind = "webviewer"
+
+	previewReadBytes = 4096
+	previewMaxLines  = 10
+	previewMaxChars  = 480
 )
 
 // Plugin registers the Backlinks panel while loaded.
 var Plugin = rutis.Define(rutis.Plugin[struct{}]{
 	Name:   ID,
-	Inject: []string{"shell", "slots", "layout", "workspace", "index", "actions", "appearance"},
+	Inject: []string{"shell", "slots", "layout", "workspace", "index", "actions", "appearance", "fs"},
 	Apply: func(rctx *rutis.Ctx, _ struct{}) error {
 		var (
 			sh  *shell.Shell
@@ -55,6 +62,7 @@ var Plugin = rutis.Define(rutis.Plugin[struct{}]{
 			idx indexplugin.Index
 			act *actions.Service
 			app *appearance.Appearance
+			fs  fsplugin.FS
 		)
 		if err := rctx.Use("shell", &sh); err != nil {
 			return err
@@ -77,8 +85,14 @@ var Plugin = rutis.Define(rutis.Plugin[struct{}]{
 		if err := rctx.Use("appearance", &app); err != nil {
 			return err
 		}
+		if err := rctx.Use("fs", &fs); err != nil {
+			return err
+		}
 		ctx, cancel := context.WithCancel(context.Background())
-		p := &Pane{app: app, ctx: ctx, post: sh.Update, ws: ws, idx: idx, collapsed: map[string]bool{}}
+		p := &Pane{
+			app: app, ctx: ctx, post: sh.Update, ws: ws, idx: idx, fs: fs,
+			collapsed: map[string]bool{}, previews: map[string]previewEntry{},
+		}
 		off := sl.RegisterPanel(slots.Panel{
 			ID: PanelID, Title: "Backlinks", Icon: icon.Link.SVG(), Dock: slots.Context, Order: 2,
 			View: p.view, State: p.state, Restore: p.restore,
@@ -114,6 +128,7 @@ type Pane struct {
 	post func(func())
 	ws   tabs
 	idx  indexplugin.Index
+	fs   fsplugin.FS
 	// borders draws the empty state's frame.
 	borders appearance.Borders
 
@@ -125,6 +140,7 @@ type Pane struct {
 	err       string
 	results   []indexplugin.Backlink
 	collapsed map[string]bool // per source note
+	previews  map[string]previewEntry
 	rows      []row
 	dirty     bool
 }
@@ -297,7 +313,14 @@ func (p *Pane) fileRow(c *ui.Context, b *indexplugin.Backlink) {
 		}
 		p.open(b, first)
 	}
-	tooltip.Tooltip(c, item, tooltip.TooltipProps{Text: b.Display})
+	bCopy := b
+	hovercard.HoverCard(c, item, hovercard.HoverCardProps{
+		Side:  popover.PopoverLeft,
+		Align: popover.PopoverStart,
+		Content: func() {
+			p.previewCard(c, bCopy)
+		},
+	})
 	item.Children(func() {
 		if len(b.Mentions) > 0 {
 			if aui.Disclosure(c, !p.collapsed[b.Path+b.URL], 14).Clicked() {
@@ -338,15 +361,107 @@ func (p *Pane) open(b *indexplugin.Backlink, m *indexplugin.Mention) {
 	p.ws.Open(path, nav, false)
 }
 
+// previewCard renders a hovercard PagePreview for a backlinked note or URL.
+func (p *Pane) previewCard(c *ui.Context, b *indexplugin.Backlink) {
+	t := c.Theme()
+	ui.Column(c).FillWidth().Gap(6).Children(func() {
+		ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
+			if b.URL != "" {
+				ui.Icon(c, icon.Globe.SVG()).Size(14, 14).TextColor(t.TextMuted).Shrink(0)
+			} else {
+				p.app.Icons().Render(c, b.Display, false, false, t.Dark, 15)
+			}
+			ui.Text(c, b.Display).FontSize(13).FontWeight(600).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+			if len(b.Mentions) > 0 {
+				ui.Text(c, fmt.Sprintf("%d", len(b.Mentions))).FontSize(11).TextColor(t.TextMuted).Shrink(0)
+			}
+		})
+		if b.URL != "" {
+			ui.Text(c, b.URL).FontSize(11).TextColor(t.TextMuted).SingleLine().Ellipsis("…")
+			return
+		}
+		entry := p.ensurePreview(b.Path)
+		switch {
+		case entry.loading:
+			ui.Text(c, "Loading preview…").FontSize(12).TextColor(t.TextMuted)
+		case entry.err != "":
+			ui.Text(c, entry.err).FontSize(12).TextColor(t.Danger)
+		case entry.snippet == "":
+			ui.Text(c, "Empty file").FontSize(12).TextColor(t.TextMuted)
+		default:
+			ui.Text(c, entry.snippet).FontSize(12).TextColor(t.TextMuted)
+		}
+	})
+}
+
+func (p *Pane) ensurePreview(path string) previewEntry {
+	if path == "" || p.fs.Read == nil {
+		return previewEntry{}
+	}
+	if p.previews == nil {
+		p.previews = map[string]previewEntry{}
+	}
+	if e, ok := p.previews[path]; ok {
+		return e
+	}
+	entry := previewEntry{loading: true}
+	p.previews[path] = entry
+	go func() {
+		f, err := p.fs.Read(p.ctx, path, previewReadBytes)
+		p.post(func() {
+			if err != nil {
+				p.previews[path] = previewEntry{err: err.Error()}
+				return
+			}
+			if f.Binary {
+				p.previews[path] = previewEntry{snippet: "(binary file)"}
+				return
+			}
+			p.previews[path] = previewEntry{snippet: formatPreviewSnippet(f.Text, previewMaxLines, previewMaxChars)}
+		})
+	}()
+	return entry
+}
+
 // row is a source title or one of its mentions.
 type row struct {
 	src     *indexplugin.Backlink
 	mention int // -1 on the source's title
 }
 
+// previewEntry caches a lazy-loaded file snippet for hovercard previews.
+type previewEntry struct {
+	loading bool
+	snippet string
+	err     string
+}
+
 // savedState is which source files the user collapsed.
 type savedState struct {
 	Collapsed []string `json:"collapsed"`
+}
+
+func formatPreviewSnippet(text string, maxLines, maxChars int) string {
+	text = strings.TrimSpace(strings.ReplaceAll(text, "\r\n", "\n"))
+	if text == "" {
+		return ""
+	}
+	lines := strings.Split(text, "\n")
+	truncated := false
+	if maxLines > 0 && len(lines) > maxLines {
+		lines = lines[:maxLines]
+		truncated = true
+	}
+	out := strings.Join(lines, "\n")
+	runes := []rune(out)
+	if maxChars > 0 && len(runes) > maxChars {
+		out = strings.TrimSpace(string(runes[:maxChars]))
+		truncated = true
+	}
+	if truncated {
+		return out + "…"
+	}
+	return out
 }
 
 // highlighted is a mention as "line: text" with the link marked
