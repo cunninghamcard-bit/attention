@@ -13,6 +13,7 @@ import (
 // line number that a reader takes for disabled text is a defect.
 const (
 	mutedTextContrast     = 4.5  // TextSecondary: status labels, sidebar rows, New tab
+	placeholderContrast   = 4.0  // TextTertiary: placeholders, a step under TextSecondary
 	hairlineContrast      = 1.5  // Border, the card's divider
 	subtleHairlineRatio   = 0.6  // BorderSubtle, the divider inside the card
 	subtleHairlineFloor   = 1.25 // …kept visible under its own floor

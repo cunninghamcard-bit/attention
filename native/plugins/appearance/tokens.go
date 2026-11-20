@@ -13,8 +13,16 @@ func tokens(t Theme, d density) *aui.Tokens {
 	text, accent, red := t.color("white"), t.color("blue"), t.color("red")
 	page := t.color("black")
 	secondary, border := t.color("grey_fg2"), text.Alpha(0.125)
+	tertiary := t.color("grey_fg")
 	if t.Dark {
-		secondary, border = text.Alpha(0.6), t.color("grey")
+		// A dark palette's inks sit a step under their floor: its 60% white
+		// labels and its grey_fg placeholders (the hotkeys' "Record
+		// shortcut", a search field's) read as disabled text. Lifted to the
+		// same floors the light side keeps, the placeholders stay a step
+		// under the labels and both stay readable.
+		secondary = legible(text.Alpha(0.6), text, page, mutedTextContrast)
+		border = t.color("grey")
+		tertiary = legible(tertiary, text, page, placeholderContrast)
 	} else {
 		// A light palette keeps its greys a few steps from its page: grey_fg2
 		// and a 12.5% ink read as disabled text and as no divider at all.
@@ -31,7 +39,7 @@ func tokens(t Theme, d density) *aui.Tokens {
 	k := &aui.Tokens{
 		BgWindow: t.pick("black", "darker_black"), BgPage: t.color("black"), BgRaised: t.pick("black", "one_bg"),
 		BgOverlay: t.pick("black", "black2"), BgField: t.pick("darker_black", "one_bg2"), BgInverse: text,
-		Text: text, TextSecondary: secondary, TextTertiary: t.color("grey_fg"),
+		Text: text, TextSecondary: secondary, TextTertiary: tertiary,
 		TextOnAccent: t.color("black"), TextInverse: t.color("black"), TextLink: accent,
 		BorderSubtle: subtle, Border: border, BorderStrong: border, BorderFocus: accent.Alpha(0.25),
 		FillHover: muted.Alpha(0.5), FillPressed: muted, FillSelected: accent.Alpha(0.1), FillAccent: accent.Alpha(0.1),

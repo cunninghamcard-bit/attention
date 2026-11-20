@@ -34,6 +34,9 @@ const (
 	// toggles and the nav buttons.
 	headerHeight = 30
 	toggleSize   = 24
+	// statusHeight is the center pane's footer: the active tab's status
+	// items under the editor's card.
+	statusHeight = 26
 )
 
 var (
@@ -364,13 +367,29 @@ func (l *Layout) card(c *ui.Context) {
 			if view := l.slots.Center(); view != nil {
 				view(c)
 			}
+			l.statusBar(c)
 		})
 	})
 }
 
+// statusBar is the center pane's footer: the active tab's status items in
+// one compact row under the editor's card, its line above it, hard against
+// the right where a status line is read.
+func (l *Layout) statusBar(c *ui.Context) {
+	status := l.slots.Chrome().Status
+	if status == nil {
+		return
+	}
+	ui.Row(c).Height(statusHeight).Shrink(0).FillWidth().PaddingX(10).Gap(8).
+		AlignItems(ui.Center).BorderWidth(1, 0, 0, 0).BorderColor(aui.TokensOf(c).BorderSubtle).Children(func() {
+		ui.Box(c).Grow(1)
+		status(c)
+	})
+}
+
 // sidebar is the left column: window controls and its toggle, the shown
-// panel, the status line, and the footer that picks the panel. Its edge
-// resizes it with no line drawn, which mygo's Split always draws.
+// panel, and the footer that picks the panel. Its edge resizes it with no
+// line drawn, which mygo's Split always draws.
 func (l *Layout) sidebar(c *ui.Context) {
 	t := c.Theme()
 	panels := l.slots.Panels(slots.Sidebar)
@@ -398,14 +417,6 @@ func (l *Layout) sidebar(c *ui.Context) {
 				shown.View(c, slots.PanelProps{Reveal: l.reveals[shown.ID]})
 			})
 		}
-		ui.Row(c).Height(24).Shrink(0).FillWidth().PaddingX(8).Gap(4).AlignItems(ui.Center).Children(func() {
-			if head.Status != nil {
-				head.Status(c)
-			}
-			if l.notice != "" {
-				tooltip.Tooltip(c, ui.Icon(c, icon.TriangleAlert.SVG()).Size(12, 12).TextColor(t.Warning), tooltip.TooltipProps{Text: l.notice})
-			}
-		})
 		ui.Row(c).Height(36).Shrink(0).FillWidth().Gap(2).AlignItems(ui.Center).Children(func() {
 			settings := button.Button(c, button.ButtonProps{Label: "Settings", Variant: button.ButtonGhost, Size: button.ButtonSm,
 				Children: func() { ui.Icon(c, icon.Settings.SVG()).Size(14, 14) }}).Width(28).PaddingX(0)
@@ -432,6 +443,9 @@ func (l *Layout) sidebar(c *ui.Context) {
 					btn.Background(aui.TokensOf(c).FillSelected)
 				}
 			}
+			if l.notice != "" {
+				tooltip.Tooltip(c, ui.Icon(c, icon.TriangleAlert.SVG()).Size(12, 12).TextColor(t.Warning), tooltip.TooltipProps{Text: l.notice})
+			}
 		})
 	})
 }
@@ -455,7 +469,9 @@ func (l *Layout) section(c *ui.Context, p slots.Panel) {
 	open := !l.collapsed[p.ID]
 	col := ui.Column(c).Key("context:" + p.ID).FillWidth().MinHeight(0)
 	if open {
-		col.Grow(1)
+		// The tree is the dock's primary panel and takes most of the
+		// column's height; the sections under it share the rest.
+		col.Grow(float32(max(p.Weight, 1)))
 	}
 	col.Children(func() {
 		ui.Row(c).Height(32).Shrink(0).FillWidth().Padding(0, 6, 0, 10).AlignItems(ui.Center).Children(func() {

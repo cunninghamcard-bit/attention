@@ -281,7 +281,8 @@ func (d *Doc) Lines() (cur, lines int, ok bool) {
 func (d *Doc) Cursor(c *ui.Context) {
 	if d.Ed != nil {
 		pos := d.Ed.CursorPos()
-		ui.Text(c, fmt.Sprintf("%d:%d", pos.Line+1, pos.Col+1)).FontSize(12).TextColor(c.Theme().TextMuted)
+		ui.Text(c, fmt.Sprintf("%d:%d", pos.Line+1, pos.Col+1)).FontSize(12).TextColor(c.Theme().TextMuted).
+			SingleLine().Shrink(0)
 	}
 }
 
@@ -293,7 +294,7 @@ func (d *Doc) Language(c *ui.Context) {
 			lang = l.Name
 		}
 	}
-	ui.Text(c, lang).FontSize(12).TextColor(c.Theme().TextMuted)
+	ui.Text(c, lang).FontSize(12).TextColor(c.Theme().TextMuted).SingleLine().Shrink(0)
 }
 
 // EffectiveTabSize returns the tab's override if set, else s.EffectiveTabSize().
@@ -361,15 +362,16 @@ func (d *Doc) StatusControls(c *ui.Context, id int, s appearance.Settings) {
 	}
 	d.Cursor(c)
 	t := c.Theme()
-	// The bar is one 24 DIP row under a 248 DIP sidebar: each label is a
-	// single line, and the controls keep a narrow padding and gap, so the
-	// four of them fit the row instead of wrapping into two.
-	tabBtn := ui.Row(c).Key(fmt.Sprintf("status-tab-%d", id)).Padding(2, 4).Radius(4).Cursor(ui.CursorPointer)
+	// The bar is one compact row under the editor's card: each label is a
+	// single line that keeps its width, and the controls keep a narrow
+	// padding and gap, so the four of them fit the row instead of wrapping
+	// into two.
+	tabBtn := ui.Row(c).Key(fmt.Sprintf("status-tab-%d", id)).Padding(2, 4).Radius(4).Cursor(ui.CursorPointer).Shrink(0)
 	if tabBtn.Hovered() {
 		tabBtn.Background(t.SurfaceHover)
 	}
 	tabBtn.Children(func() {
-		ui.Text(c, fmt.Sprintf("Spaces: %d", d.EffectiveTabSize(s))).FontSize(12).TextColor(t.TextMuted).SingleLine()
+		ui.Text(c, fmt.Sprintf("Spaces: %d", d.EffectiveTabSize(s))).FontSize(12).TextColor(t.TextMuted).SingleLine().Shrink(0)
 	})
 	if tabBtn.Clicked() {
 		d.CycleTabSize(s)
@@ -390,12 +392,12 @@ func (d *Doc) StatusControls(c *ui.Context, id int, s appearance.Settings) {
 	if d.EffectiveWrap(s) {
 		wrapLabel = "Wrap: On"
 	}
-	wrapBtn := ui.Row(c).Key(fmt.Sprintf("status-wrap-%d", id)).Padding(2, 4).Radius(4).Cursor(ui.CursorPointer)
+	wrapBtn := ui.Row(c).Key(fmt.Sprintf("status-wrap-%d", id)).Padding(2, 4).Radius(4).Cursor(ui.CursorPointer).Shrink(0)
 	if wrapBtn.Hovered() {
 		wrapBtn.Background(t.SurfaceHover)
 	}
 	wrapBtn.Children(func() {
-		ui.Text(c, wrapLabel).FontSize(12).TextColor(t.TextMuted).SingleLine()
+		ui.Text(c, wrapLabel).FontSize(12).TextColor(t.TextMuted).SingleLine().Shrink(0)
 	})
 	if wrapBtn.Clicked() {
 		d.ToggleWrap(s)
@@ -409,12 +411,12 @@ func (d *Doc) StatusControls(c *ui.Context, id int, s appearance.Settings) {
 	// language reads as another static reading of the bar, like the cursor
 	// beside it.
 	langTrigger := ui.Row(c).Key(fmt.Sprintf("status-lang-%d", id)).Padding(2, 4).Radius(4).Gap(3).
-		AlignItems(ui.Center).Cursor(ui.CursorPointer)
+		AlignItems(ui.Center).Cursor(ui.CursorPointer).Shrink(0)
 	if langTrigger.Hovered() {
 		langTrigger.Background(t.SurfaceHover)
 	}
 	langTrigger.Children(func() {
-		ui.Text(c, curLang).FontSize(12).TextColor(t.TextMuted).SingleLine()
+		ui.Text(c, curLang).FontSize(12).TextColor(t.TextMuted).SingleLine().Shrink(0)
 		ui.Icon(c, icon.ChevronDown.SVG()).Size(11, 11).TextColor(t.TextMuted).Shrink(0)
 	})
 	// Popover toggles d.langOpen on a press on the trigger itself (Radix's

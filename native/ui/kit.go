@@ -58,6 +58,18 @@ func Card(c *ui.Context, el ui.Element) ui.Element {
 
 func reduced(c *ui.Context) bool { return c.Preferences().ReduceMotion }
 
+// EmptyPane says a dock's pane or a section has nothing to show in it: one
+// muted line in the middle of the room its content would take, as the TS
+// app's .empty-state draws it (apps/web/styles/workspace/empty-state.css).
+// Arc's empty state is a page's — its padding and its mark do not fit a
+// section of a dock, where they leave a void above the copy.
+func EmptyPane(c *ui.Context, text string) {
+	tok := tokens.TokensOf(c)
+	ui.Column(c).Fill().Center().Children(func() {
+		ui.Text(c, text).FontSize(tok.TextSm).TextColor(tok.TextSecondary)
+	})
+}
+
 func controlRadius(t *ui.Theme) float32 { return max(t.Radius-2, 0) }
 
 // ring is the edge of a focused field.

@@ -9,7 +9,6 @@ import (
 	"strconv"
 
 	"github.com/arcships/rutis/go/rutis"
-	"github.com/cunninghamcard-bit/acard-ui/components/emptystate"
 	"github.com/cunninghamcard-bit/acard-ui/components/skeleton"
 	"github.com/cunninghamcard-bit/acard-ui/components/tocprogress"
 	"github.com/cunninghamcard-bit/acard-ui/icon"
@@ -202,14 +201,7 @@ func (p *Pane) view(c *ui.Context, _ slots.PanelProps) {
 	t := c.Theme()
 	ui.Column(c).Fill().Children(func() {
 		if p.want == "" {
-			ui.Box(c).Padding(20, 12).Children(func() {
-				emptystate.EmptyState(c.Key("outline:none"), emptystate.EmptyStateProps{
-					Title:       "No active file",
-					Description: "Open a document or source file to view its outline.",
-					IconKey:     "list",
-					Icon:        func() ui.Element { return ui.Icon(c, icon.List.SVG()).Size(20, 20) },
-				})
-			})
+			aui.EmptyPane(c, "No active file")
 			return
 		}
 		if p.reading != nil {
@@ -233,14 +225,7 @@ func (p *Pane) view(c *ui.Context, _ slots.PanelProps) {
 			if isCodeFile(p.path) {
 				title = "No symbols found"
 			}
-			ui.Box(c).Padding(20, 12).Children(func() {
-				emptystate.EmptyState(c.Key("outline:empty"), emptystate.EmptyStateProps{
-					Title:       title,
-					Description: "Functions, types, and headings appear here.",
-					IconKey:     "list-empty",
-					Icon:        func() ui.Element { return ui.Icon(c, icon.List.SVG()).Size(20, 20) },
-				})
-			})
+			aui.EmptyPane(c, title)
 			return
 		}
 		hs := p.headings

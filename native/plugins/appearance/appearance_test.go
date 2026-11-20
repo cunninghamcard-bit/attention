@@ -110,4 +110,32 @@ func TestBordersDrawInTheAppsBorderColors(t *testing.T) {
 	}
 }
 
+// A dark palette's grey_fg is far under its page: a placeholder in it reads
+// as disabled text (the hotkeys' "Record shortcut"). TextTertiary is lifted
+// to its floor there, still a step under TextSecondary — and so is
+// TextSecondary itself, whose 60% white sat under the light side's floor.
+func TestDarkPlaceholderIsLegible(t *testing.T) {
+	set := settings.New(nil, slots.New(nil))
+	a := New(set, t.TempDir(), func(f func()) { f() })
+	a.IsDark = func() bool { return true }
+	k := a.of(true).tokens
+	secondary := contrast(k.TextSecondary.Over(k.BgPage), k.BgPage)
+	if secondary < mutedTextContrast {
+		t.Errorf("TextSecondary is %v against the page, want at least %v", secondary, mutedTextContrast)
+	}
+	got := contrast(k.TextTertiary.Over(k.BgPage), k.BgPage)
+	if got < placeholderContrast {
+		t.Errorf("TextTertiary is %v against the page, want at least %v", got, placeholderContrast)
+	}
+	if got >= secondary {
+		t.Errorf("TextTertiary is not a step under TextSecondary: %v against %v", got, secondary)
+	}
+	// Lifted, not merely the palette's own grey_fg.
+	th := a.cat.theme(DefaultDarkTheme, true)
+	page := th.color("black")
+	if raw := contrast(th.color("grey_fg").Over(page), page); got <= raw {
+		t.Errorf("TextTertiary is %v against the page, no better than the palette's grey_fg at %v", got, raw)
+	}
+}
+
 func diff(a, b uint8) uint8 { return max(a, b) - min(a, b) }

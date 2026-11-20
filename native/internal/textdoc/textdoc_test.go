@@ -1,11 +1,13 @@
 package textdoc
 
 import (
+	"cmp"
 	"context"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
 	"github.com/cunninghamcard-bit/attention/native/plugins/appearance"
@@ -180,5 +182,34 @@ func TestStatusControlsState(t *testing.T) {
 	d.SetLanguage(py)
 	if d.Ed.Buffer.Language() != py {
 		t.Fatalf("language = %v, want Python", d.Ed.Buffer.Language())
+	}
+}
+
+// A status bar narrower than its items keeps every label on one line: the
+// controls cut off rather than wrap onto a second line, which is what a
+// 24 DIP row of a sidebar did.
+func TestStatusControlsStayOnOneLine(t *testing.T) {
+	d := &Doc{Path: "/repo/main.py"}
+	d.setText(fsplugin.File{Text: "print(1)\n"})
+	d.SetLanguage(editor.LanguageNamed("python"))
+	s := appearance.DefaultSettings()
+	tt := ui.NewTester(func(c *ui.Context) {
+		c.SetTheme(ui.DarkTheme())
+		ui.Row(c).Width(120).Height(26).Shrink(0).Children(func() { d.StatusControls(c, 1, s) })
+	}, 240, 60)
+	tt.Frame()
+	line := float32(0)
+	for _, label := range []string{"1:1", "Spaces: 4", "Wrap: Off", "Python"} {
+		r, ok := tt.Find(label)
+		if !ok {
+			t.Fatalf("%q is not drawn", label)
+		}
+		line = cmp.Or(line, r.H)
+		if r.H > line {
+			t.Errorf("%q is %v tall against %v: it wraps", label, r.H, line)
+		}
+		if r.W > 120 {
+			t.Errorf("%q is %v wide in a 120 DIP row", label, r.W)
+		}
 	}
 }

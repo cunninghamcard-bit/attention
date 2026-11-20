@@ -52,6 +52,10 @@ type Panel struct {
 	Icon  *ui.SVG
 	Dock  Dock
 	Order int
+	// Weight is the share of the context column's height the panel takes
+	// against the others, 1 when unset: the tree is the primary panel there,
+	// a section under it a secondary one.
+	Weight int
 	// Heading and Actions are a Context section's header: Heading draws
 	// in place of Title, Actions at the end while the section is open.
 	Heading func(c *ui.Context)
@@ -63,7 +67,7 @@ type Panel struct {
 
 // Chrome is what the center adds to the window around it: Nav beside the
 // window controls (back and forward), Bar under them (the address bar),
-// and Status in the sidebar's status line (the active tab's).
+// and Status in the center pane's footer (the active tab's).
 type Chrome struct {
 	Nav    func(c *ui.Context)
 	Bar    func(c *ui.Context)
