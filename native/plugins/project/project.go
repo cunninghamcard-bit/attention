@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"hash/fnv"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -96,6 +95,15 @@ var (
 			svc.act = act
 			svc.fs = fs
 			ctx.Provide("project", svc)
+			ctx.On(fsplugin.ChangedEvent, func(_ context.Context, args ...any) (any, error) {
+				if len(args) == 0 {
+					return nil, nil
+				}
+				if b, err := fsplugin.DecodeBatch(args[0]); err == nil {
+					svc.ApplyFSBatch(b)
+				}
+				return nil, nil
+			})
 			for _, cmd := range svc.commands() {
 				off := act.Add(cmd)
 				ctx.Effect(func(context.Context) error { off(); return nil })
@@ -237,6 +245,7 @@ type Service struct {
 	save        bool
 	notify      func()
 	engine      *Engine
+	cache       *fileCache
 	act         *actions.Service
 	fs          fsplugin.FS
 }
@@ -248,6 +257,7 @@ func New(configured []string, save bool, notify func()) *Service {
 		save:        save,
 		notify:      notify,
 		engine:      NewEngine(nil),
+		cache:       newFileCache(),
 		colors:      map[string]string{},
 		savedNames:  map[string]string{},
 		savedPinned: map[string]bool{},
@@ -339,6 +349,7 @@ func (s *Service) RemoveMount(_ context.Context, id string) error {
 	s.mounts = append(s.mounts[:idx], s.mounts[idx+1:]...)
 	s.reindexOrderLocked()
 	s.mu.Unlock()
+	s.cache.Drop(id)
 	s.persist()
 	if s.notify != nil {
 		s.notify()
@@ -487,51 +498,18 @@ func (s *Service) SetMountColor(_ context.Context, id, color string) error {
 	return nil
 }
 
-// Files walks every mount, within maxFiles and walkBudget.
+// ApplyFSBatch updates the in-memory file cache from an fs/changed batch.
+func (s *Service) ApplyFSBatch(b fsplugin.Batch) {
+	if s.cache != nil {
+		s.cache.ApplyBatch(b)
+	}
+}
+
+// Files returns the cached file listing across every mount, walking only
+// mounts not yet in memory (RFC 0009 Batch 3).
 func (s *Service) Files(ctx context.Context) (Listing, error) {
 	mounts, _ := s.Mounts(ctx)
-	var out Listing
-	deadline := time.Now().Add(walkBudget)
-	stop := errors.New("stop")
-	for _, m := range mounts {
-		gi := loadGitignore(m.Path)
-		err := filepath.WalkDir(m.Path, func(p string, d fs.DirEntry, err error) error {
-			if err != nil {
-				if d != nil && d.IsDir() && p != m.Path {
-					return fs.SkipDir // unreadable directory
-				}
-				return nil
-			}
-			if ctx.Err() != nil {
-				return ctx.Err()
-			}
-			name := d.Name()
-			rel, _ := filepath.Rel(m.Path, p)
-			relSlash := filepath.ToSlash(rel)
-			if d.IsDir() {
-				if p != m.Path && (fsplugin.Excluded[name] || skipDirs[name] || gi.ignored(relSlash, true)) {
-					return fs.SkipDir
-				}
-				return nil
-			}
-			if fsplugin.Excluded[name] || !d.Type().IsRegular() || gi.ignored(relSlash, false) {
-				return nil
-			}
-			if len(out.Files) >= maxFiles || time.Now().After(deadline) {
-				out.Truncated = true
-				return stop
-			}
-			out.Files = append(out.Files, FileRef{Mount: m.ID, Rel: relSlash, Path: p})
-			return nil
-		})
-		if errors.Is(err, stop) {
-			break
-		}
-		if err != nil {
-			return out, err
-		}
-	}
-	return out, nil
+	return s.cache.Listing(ctx, mounts)
 }
 
 // Search runs attention's search engine over the mounts' files.
