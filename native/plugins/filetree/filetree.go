@@ -775,10 +775,6 @@ func (tr *Tree) heading(c *ui.Context) {
 		trigger.ContextMenu(func(menu *ui.Menu) { tr.colorMenu(menu, cm) })
 	}
 	trigger.Children(func() {
-		if hasMount {
-			col, _ := aui.ParseColor(m.Color)
-			aui.Dot(c, col)
-		}
 		ui.Text(c, title).FontSize(13).FontWeight(600).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
 		ui.Icon(c, icon.ChevronDown.SVG()).Size(12, 12).TextColor(t.TextMuted).Shrink(0)
 	})
@@ -799,8 +795,6 @@ func (tr *Tree) heading(c *ui.Context) {
 						tr.switcherOpen = false
 					}
 					row.Children(func() {
-						col, _ := aui.ParseColor(p.Color)
-						aui.Dot(c, col)
 						ui.Text(c, p.Name).FontSize(12).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 					})
 				}
