@@ -21,13 +21,13 @@ const (
 	ID       = "omnibox"
 	NewTabID = "omnibox-new"
 
-	placeholder = "Search tabs, files and commands, or enter a URL…"
+	placeholder = "Search tabs, files, @project, >commands, or URL…"
 )
 
 var (
-	// sections are the sources it shows, in order, and how many rows of
-	// each; web goes first for an address.
-	sections = []section{{"tabs", 3}, {"switcher", 8}, {"web", 5}, {"command-palette", 5}}
+	// sections are the sources it shows, in fixed bucket order (RFC 0008 §6);
+	// web goes first for an address.
+	sections = []section{{"tabs", 3}, {"switcher", 11}, {"web", 5}, {"command-palette", 5}}
 
 	// idle are those it shows with nothing typed: the recent files and
 	// the history.
@@ -119,12 +119,20 @@ func source(sl *slots.Registry, id string, newTab bool) slots.PaletteSource {
 	}
 }
 
-// items are each section's best rows, in order.
+// items are each section's best rows, in fixed bucket order, with ">" for
+// commands-only and "@" for project-scoped file search (RFC 0008 §6).
 func items(sl *slots.Registry, query string, newTab bool) []slots.PaletteItem {
 	order := sections
+	subQuery := query
 	switch q := strings.TrimSpace(query); {
 	case q == "":
 		order = idle
+	case strings.HasPrefix(q, ">"):
+		order = []section{{"command-palette", 15}}
+		subQuery = strings.TrimSpace(q[1:])
+	case strings.HasPrefix(q, "@"):
+		order = []section{{"switcher", 15}}
+		subQuery = q
 	case looksLikeAddress(q):
 		order = append([]section{{"web", 5}}, without(sections, "web")...)
 	}
@@ -134,7 +142,7 @@ func items(sl *slots.Registry, query string, newTab bool) []slots.PaletteItem {
 		if src == nil || src.Items == nil {
 			continue
 		}
-		rows := src.Items(query)
+		rows := src.Items(subQuery)
 		for _, it := range rows[:min(len(rows), s.rows)] {
 			if newTab && it.Choose != nil {
 				choose := it.Choose

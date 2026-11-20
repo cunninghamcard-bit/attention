@@ -57,7 +57,15 @@ var (
 	ErrNestedParent = errors.New("directory contains existing mounted projects")
 
 	// skipDirs are left out of quick open and search walks (not of the tree).
-	skipDirs = map[string]bool{"node_modules": true}
+	skipDirs = map[string]bool{
+		".git":         true,
+		"node_modules": true,
+		"target":       true,
+		"dist":         true,
+		"build":        true,
+		".venv":        true,
+		"__pycache__":  true,
+	}
 
 	// Palette is the preset project colors (RFC 0003 §5); a mount gets one
 	// by its name until the user picks another.
@@ -486,6 +494,7 @@ func (s *Service) Files(ctx context.Context) (Listing, error) {
 	deadline := time.Now().Add(walkBudget)
 	stop := errors.New("stop")
 	for _, m := range mounts {
+		gi := loadGitignore(m.Path)
 		err := filepath.WalkDir(m.Path, func(p string, d fs.DirEntry, err error) error {
 			if err != nil {
 				if d != nil && d.IsDir() && p != m.Path {
@@ -497,21 +506,22 @@ func (s *Service) Files(ctx context.Context) (Listing, error) {
 				return ctx.Err()
 			}
 			name := d.Name()
+			rel, _ := filepath.Rel(m.Path, p)
+			relSlash := filepath.ToSlash(rel)
 			if d.IsDir() {
-				if p != m.Path && (fsplugin.Excluded[name] || skipDirs[name]) {
+				if p != m.Path && (fsplugin.Excluded[name] || skipDirs[name] || gi.ignored(relSlash, true)) {
 					return fs.SkipDir
 				}
 				return nil
 			}
-			if fsplugin.Excluded[name] || !d.Type().IsRegular() {
+			if fsplugin.Excluded[name] || !d.Type().IsRegular() || gi.ignored(relSlash, false) {
 				return nil
 			}
 			if len(out.Files) >= maxFiles || time.Now().After(deadline) {
 				out.Truncated = true
 				return stop
 			}
-			rel, _ := filepath.Rel(m.Path, p)
-			out.Files = append(out.Files, FileRef{Mount: m.ID, Rel: filepath.ToSlash(rel), Path: p})
+			out.Files = append(out.Files, FileRef{Mount: m.ID, Rel: relSlash, Path: p})
 			return nil
 		})
 		if errors.Is(err, stop) {

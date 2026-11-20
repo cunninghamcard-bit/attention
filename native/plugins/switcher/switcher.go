@@ -79,6 +79,10 @@ type Workspace interface {
 	RecentFiles() []string
 }
 
+type activeProjectProvider interface {
+	ActiveProject() (projectplugin.Mount, bool)
+}
+
 type filesFn func(context.Context) (projectplugin.Listing, error)
 
 // Switcher is the source's state, on the main thread only.
@@ -89,11 +93,13 @@ type Switcher struct {
 	files filesFn
 	post  func(func())
 
-	listing *projectplugin.Listing // the last walk
-	busy    bool
-	gen     int
-	names   []string // titles: display paths, .md dropped
-	paths   []string
+	listing    *projectplugin.Listing // the last walk
+	busy       bool
+	gen        int
+	names      []string // titles: display paths, .md dropped
+	paths      []string
+	mountIDs   []string
+	mountNames []string
 }
 
 // New is a switcher listing files with files and posting to the main
@@ -155,20 +161,27 @@ func (s *Switcher) refresh() {
 // naturally, its text the path without ".md" (getQuickSwitcherFileTitle).
 // The reader shows every file type (attention's showAllFileTypes).
 func (s *Switcher) useListing() {
-	type item struct{ title, path string }
+	type item struct{ title, path, mountID, mountName string }
 	items := make([]item, 0, len(s.listing.Files))
 	for _, f := range s.listing.Files {
 		display := f.Path
 		if s.ws != nil {
 			display = s.ws.Display(f.Path)
 		}
-		items = append(items, item{title(display), f.Path})
+		mName := ""
+		if k := strings.IndexByte(display, '/'); k > 0 {
+			mName = display[:k]
+		}
+		items = append(items, item{title(display), f.Path, f.Mount, mName})
 	}
 	sort.SliceStable(items, func(i, j int) bool { return natural.Less(items[i].title, items[j].title) })
 	s.names, s.paths = s.names[:0], s.paths[:0]
+	s.mountIDs, s.mountNames = s.mountIDs[:0], s.mountNames[:0]
 	for _, it := range items {
 		s.names = append(s.names, it.title)
 		s.paths = append(s.paths, it.path)
+		s.mountIDs = append(s.mountIDs, it.mountID)
+		s.mountNames = append(s.mountNames, it.mountName)
 	}
 	s.gen++
 }
@@ -179,7 +192,11 @@ func (s *Switcher) item(i int) slots.PaletteItem {
 	if k := strings.LastIndexByte(name, '/'); k >= 0 {
 		base, dir = name[k+1:], name[:k]
 	}
-	return slots.PaletteItem{Key: "f:" + path, Label: base, Detail: dir, Icon: s.app.Icons().For(base),
+	var ic *ui.SVG
+	if s.app != nil {
+		ic = s.app.Icons().For(base)
+	}
+	return slots.PaletteItem{Key: "f:" + path, Label: base, Detail: dir, Hint: s.mountNames[i], Icon: ic,
 		Choose: func(newTab bool) {
 			if s.ws != nil {
 				s.ws.Open(path, nil, newTab)
@@ -187,8 +204,8 @@ func (s *Switcher) item(i int) slots.PaletteItem {
 		}}
 }
 
-// items are QuickSwitcherModal.getSuggestions: the recent files with no
-// query, else the files ranked against it.
+// items returns recent files when empty, scoped project files for "@project",
+// or clear Current Project then Other Projects buckets (RFC 0008 §6).
 func (s *Switcher) items(query string) []slots.PaletteItem {
 	q := strings.TrimSpace(query)
 	var out []slots.PaletteItem
@@ -206,8 +223,79 @@ func (s *Switcher) items(query string) []slots.PaletteItem {
 		}
 		return out
 	}
+	if scope, rest, ok := parseProjectScope(q); ok {
+		indices := s.scopedIndices(scope)
+		return s.rankIndices(rest, indices, maxResults)
+	}
+	if activeID := s.activeMountID(); activeID != "" {
+		var curIdx, otherIdx []int
+		for i, id := range s.mountIDs {
+			if id == activeID {
+				curIdx = append(curIdx, i)
+			} else {
+				otherIdx = append(otherIdx, i)
+			}
+		}
+		cur := s.rankIndices(q, curIdx, 6)
+		other := s.rankIndices(q, otherIdx, maxResults-len(cur))
+		return append(cur, other...)
+	}
 	for _, r := range fuzzy.Rank(q, len(s.names), func(i int) string { return s.names[i] }, maxResults) {
 		out = append(out, s.item(r.Index))
+	}
+	return out
+}
+
+func (s *Switcher) activeMountID() string {
+	if p, ok := s.ws.(activeProjectProvider); ok {
+		if m, has := p.ActiveProject(); has {
+			return m.ID
+		}
+	}
+	return ""
+}
+
+func (s *Switcher) scopedIndices(scope string) []int {
+	if scope == "" {
+		out := make([]int, len(s.names))
+		for i := range s.names {
+			out[i] = i
+		}
+		return out
+	}
+	lower := strings.ToLower(scope)
+	var exact, prefix []int
+	for i, name := range s.mountNames {
+		ln := strings.ToLower(name)
+		switch {
+		case ln == lower:
+			exact = append(exact, i)
+		case strings.HasPrefix(ln, lower):
+			prefix = append(prefix, i)
+		}
+	}
+	if len(exact) > 0 {
+		return exact
+	}
+	return prefix
+}
+
+func (s *Switcher) rankIndices(q string, indices []int, limit int) []slots.PaletteItem {
+	if len(indices) == 0 || limit <= 0 {
+		return nil
+	}
+	if q == "" {
+		n := min(len(indices), limit)
+		out := make([]slots.PaletteItem, n)
+		for i := range n {
+			out[i] = s.item(indices[i])
+		}
+		return out
+	}
+	ranks := fuzzy.Rank(q, len(indices), func(i int) string { return s.names[indices[i]] }, limit)
+	out := make([]slots.PaletteItem, len(ranks))
+	for i, r := range ranks {
+		out[i] = s.item(indices[r.Index])
 	}
 	return out
 }
@@ -236,4 +324,15 @@ func title(display string) string {
 		return display[:len(display)-3]
 	}
 	return display
+}
+
+func parseProjectScope(q string) (scope, rest string, ok bool) {
+	if !strings.HasPrefix(q, "@") {
+		return "", "", false
+	}
+	body := q[1:]
+	if i := strings.IndexAny(body, " \t"); i >= 0 {
+		return body[:i], strings.TrimSpace(body[i+1:]), true
+	}
+	return body, "", true
 }
