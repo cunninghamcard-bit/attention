@@ -37,16 +37,6 @@ var (
 		return m
 	}()
 
-	recordMods = func() []ui.Modifiers {
-		var out []ui.Modifiers
-		for m := ui.Modifiers(0); m <= ui.Shift|ui.Ctrl|ui.Alt|ui.Super; m++ {
-			if m&^(ui.Shift|ui.Ctrl|ui.Alt|ui.Super) == 0 {
-				out = append(out, m)
-			}
-		}
-		return out
-	}()
-
 	// Plugin binds the commands' keys while loaded.
 	Plugin = rutis.Define(rutis.Plugin[struct{}]{
 		Name:   ID,
@@ -94,7 +84,6 @@ type Shortcuts struct {
 	gen       int
 	capture   bool
 	filter    string
-	recording string
 }
 
 // New binds keys for commands whose Run runs under ctx.
@@ -201,29 +190,6 @@ func (s *Shortcuts) bindings(cmd actions.Command) []Binding {
 	}
 	s.effective[cmd.ID] = out
 	return out
-}
-
-func (s *Shortcuts) record(c *ui.Context) {
-	if c.Shortcut(0, ui.KeyEscape) {
-		s.recording = ""
-		return
-	}
-	for _, m := range recordMods {
-		for k := range hotkeyNames {
-			if k == ui.KeyEscape && m == 0 || !c.Shortcut(m, k) {
-				continue
-			}
-			cmd := s.actions.Lookup(s.recording)
-			if cmd == nil {
-				s.recording = ""
-				return
-			}
-			h := hotkeyOf(Binding{Mods: m, Key: k})
-			s.settings.Set(settings.Hotkeys, cmd.ID, append(s.Effective(*cmd), h))
-			s.recording = ""
-			return
-		}
-	}
 }
 
 // Parse reads a command's Keys.
