@@ -21,31 +21,123 @@ import (
 	"github.com/cunninghamcard-bit/attention/native/plugins/tabtypes"
 )
 
-// MaxBytes is the most a text tab reads.
-const MaxBytes = 8 << 20
+const (
+	// MaxBytes is the most a text tab reads.
+	MaxBytes = 8 << 20
+	// DefaultAutosaveDelay is the debounce window before writing edits back to disk.
+	DefaultAutosaveDelay = 1500 * time.Millisecond
 
-// Loader reads documents; post runs a function on the main thread
+	selfWriteWindow = 2 * time.Second
+)
+
+// Loader reads and writes documents; post runs a function on the main thread
 // (shell.Update; tests hand their own).
 type Loader struct {
-	Ctx  context.Context
-	FS   fsplugin.FS
-	Post func(func())
+	Ctx           context.Context
+	FS            fsplugin.FS
+	Post          func(func())
+	AutosaveDelay time.Duration
 }
 
-// Sync reads the file when the tab's Version moved and applies a new
-// navigation; the body calls it every frame.
+// Sync reads the file when the tab's Version moved, schedules debounced
+// autosave when the buffer changes, and applies a new navigation; the body
+// calls it every frame.
 func (l *Loader) Sync(d *Doc, p tabtypes.Props) {
 	d.Path = p.Info.Path
 	if p.Info.NavRevision != d.navWant {
 		d.navWant, d.nav = p.Info.NavRevision, p.Info.Nav
 		d.applyNav()
 	}
+	l.checkEdits(d)
 	// A change during a read is read once that read is back: the frame it
-	// redraws syncs again.
-	if !d.loading && !p.Info.Pending && (!d.loaded || p.Info.Version != d.version) {
+	// redraws syncs again. Skip reloading while local edits are in flight.
+	if !d.loading && !d.saving && !d.dirty() && !p.Info.Pending && (!d.loaded || p.Info.Version != d.version) {
 		d.version = p.Info.Version
 		l.load(d)
 	}
+}
+
+// SaveNow writes any unsaved buffer changes to disk immediately (e.g. Cmd+S).
+func (l *Loader) SaveNow(d *Doc) {
+	if d == nil || d.Ed == nil || d.ReadOnly || d.Path == "" || l.FS.Write == nil {
+		return
+	}
+	if d.saveTimer != nil {
+		d.saveTimer.Stop()
+		d.saveTimer = nil
+	}
+	if d.saving {
+		d.saveQueued = true
+		return
+	}
+	ver := d.Ed.Buffer.Version()
+	if ver == d.savedBufVer {
+		return
+	}
+	text := d.Ed.Buffer.String()
+	path := d.Path
+	d.saving = true
+	d.pendingBufVer = ver
+	go func() {
+		err := l.FS.Write(l.Ctx, path, []byte(text))
+		l.Post(func() {
+			d.saving = false
+			if err != nil {
+				d.SaveErr = err.Error()
+			} else {
+				d.SaveErr = ""
+				d.savedBufVer = ver
+				d.lastWritten = text
+				d.lastWrittenAt = time.Now()
+				d.File.Text = text
+				if d.Ed != nil {
+					d.Ed.Buffer.MarkSaved()
+				}
+			}
+			if d.saveQueued {
+				d.saveQueued = false
+				l.SaveNow(d)
+			} else {
+				l.checkEdits(d)
+			}
+		})
+	}()
+}
+
+// Close flushes pending edits and cancels the debounce timer when a tab closes.
+func (l *Loader) Close(d *Doc) {
+	if d == nil {
+		return
+	}
+	l.SaveNow(d)
+	if d.saveTimer != nil {
+		d.saveTimer.Stop()
+		d.saveTimer = nil
+	}
+}
+
+func (l *Loader) autosaveDelay() time.Duration {
+	if l.AutosaveDelay > 0 {
+		return l.AutosaveDelay
+	}
+	return DefaultAutosaveDelay
+}
+
+func (l *Loader) checkEdits(d *Doc) {
+	if d == nil || d.Ed == nil || d.ReadOnly || l.FS.Write == nil {
+		return
+	}
+	ver := d.Ed.Buffer.Version()
+	if ver == d.savedBufVer || ver == d.pendingBufVer {
+		return
+	}
+	d.pendingBufVer = ver
+	if d.saveTimer != nil {
+		d.saveTimer.Stop()
+	}
+	d.saveTimer = time.AfterFunc(l.autosaveDelay(), func() {
+		l.Post(func() { l.SaveNow(d) })
+	})
 }
 
 func (l *Loader) load(d *Doc) {
@@ -66,6 +158,13 @@ func (l *Loader) load(d *Doc) {
 				}
 			} else {
 				d.Err, d.Gone = "", false
+				// Suppress redundant reload triggered by our own fs.Write.
+				if d.Ed != nil && time.Since(d.lastWrittenAt) <= selfWriteWindow &&
+					file.Text == d.lastWritten && d.Ed.Buffer.String() == file.Text {
+					d.File = file
+					d.applyNav()
+					return
+				}
 				d.File = file
 				d.setText(file)
 				d.applyNav()
@@ -76,19 +175,28 @@ func (l *Loader) load(d *Doc) {
 
 // Doc is one tab's text, on the main thread only.
 type Doc struct {
-	Path string
-	File fsplugin.File
-	Ed   *editor.State // nil until loaded, and for binary and too large files
-	Err  string
+	Path     string
+	File     fsplugin.File
+	Ed       *editor.State // nil until loaded, and for binary and too large files
+	Err      string
+	SaveErr  string
+	ReadOnly bool
 	// Gone is set while the last read found no file.
 	Gone bool
 
-	loaded  bool
-	loading bool
-	version int // the Version last read (or being read)
-	navRev  int // the NavRevision last applied
-	nav     *tabtypes.Nav
-	navWant int
+	loaded        bool
+	loading       bool
+	saving        bool
+	saveQueued    bool
+	version       int // the Version last read (or being read)
+	savedBufVer   uint64
+	pendingBufVer uint64
+	saveTimer     *time.Timer
+	lastWritten   string
+	lastWrittenAt time.Time
+	navRev        int // the NavRevision last applied
+	nav           *tabtypes.Nav
+	navWant       int
 	// OnNav, optional, runs when a navigation is applied.
 	OnNav  func()
 	selKey [2]int
@@ -191,11 +299,14 @@ func (d *Doc) setText(f fsplugin.File) {
 	if d.Ed == nil {
 		buf := editor.NewBuffer(f.Text)
 		buf.SetLanguage(editor.LanguageFor(d.Path))
+		buf.MarkSaved()
 		d.Ed = &editor.State{
 			Buffer:          buf,
-			ReadOnly:        true,
+			ReadOnly:        d.ReadOnly,
 			NoScrollPastEnd: true,
 		}
+		d.savedBufVer = buf.Version()
+		d.pendingBufVer = d.savedBufVer
 		return
 	}
 	// Keep where the reader was: the first visible line and the carets,
@@ -207,6 +318,9 @@ func (d *Doc) setText(f fsplugin.File) {
 		carets = append(carets, caret{d.Ed.Buffer.Pos(s.Anchor), d.Ed.Buffer.Pos(s.Head)})
 	}
 	d.Ed.Buffer.Reset(f.Text)
+	d.Ed.Buffer.MarkSaved()
+	d.savedBufVer = d.Ed.Buffer.Version()
+	d.pendingBufVer = d.savedBufVer
 	clamp := func(p editor.Pos) int {
 		lines := d.Ed.Buffer.LineCount()
 		p.Line = max(0, min(p.Line, lines-1))
@@ -223,6 +337,10 @@ func (d *Doc) setText(f fsplugin.File) {
 	if first > 0 {
 		d.Ed.ScrollTo(min(first, max(0, d.Ed.Buffer.LineCount()-1)))
 	}
+}
+
+func (d *Doc) dirty() bool {
+	return d.Ed != nil && !d.ReadOnly && d.Ed.Buffer.Version() != d.savedBufVer
 }
 
 // applyNav moves the editor to the pending navigation once there is text:
