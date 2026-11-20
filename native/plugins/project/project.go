@@ -92,6 +92,8 @@ var (
 			}
 			emitCtx, cancel := context.WithCancel(context.Background())
 			svc := New(cfg.Mounts, true, func() { _ = ctx.Emit(emitCtx, MountsChangedEvent) })
+			svc.emitMoved = func(ev PathMoved) { _ = ctx.Emit(emitCtx, PathMovedEvent, ev) }
+			svc.emitDeleted = func(ev PathDeleted) { _ = ctx.Emit(emitCtx, PathDeletedEvent, ev) }
 			svc.act = act
 			svc.fs = fs
 			ctx.Provide("project", svc)
@@ -215,6 +217,9 @@ type Project struct {
 	SetMountPinned func(ctx context.Context, id string, pinned bool) error
 	ReorderMounts  func(ctx context.Context, ids []string) error
 	Resolve        func(ctx context.Context, path string) (ResolveResult, error)
+	MovePath       func(ctx context.Context, src, dst string) error
+	DeletePath     func(ctx context.Context, path string, permanent bool) error
+	DuplicatePath  func(ctx context.Context, src string) (string, error)
 	// SetMountColor sets a mount's color, "#rrggbb"; "" puts back its
 	// preset.
 	SetMountColor func(ctx context.Context, id, color string) error
@@ -244,6 +249,8 @@ type Service struct {
 	savedPinned map[string]bool   // saved pin state by canonical path
 	save        bool
 	notify      func()
+	emitMoved   func(PathMoved)
+	emitDeleted func(PathDeleted)
 	engine      *Engine
 	cache       *fileCache
 	act         *actions.Service

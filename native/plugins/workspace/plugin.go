@@ -116,6 +116,22 @@ var Plugin = rutis.Define(rutis.Plugin[struct{}]{
 			reloadMounts()
 			return nil, nil
 		})
+		rctx.On(projectplugin.PathMovedEvent, func(_ context.Context, args ...any) (any, error) {
+			if len(args) > 0 {
+				if ev, err := projectplugin.DecodePathMoved(args[0]); err == nil {
+					sh.Update(func() { ws.handlePathMoved(ev) })
+				}
+			}
+			return nil, nil
+		})
+		rctx.On(projectplugin.PathDeletedEvent, func(_ context.Context, args ...any) (any, error) {
+			if len(args) > 0 {
+				if ev, err := projectplugin.DecodePathDeleted(args[0]); err == nil {
+					sh.Update(func() { ws.handlePathDeleted(ev) })
+				}
+			}
+			return nil, nil
+		})
 
 		off := Register(ws)
 		rctx.Effect(func(effectCtx context.Context) error {

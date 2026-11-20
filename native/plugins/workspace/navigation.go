@@ -4,6 +4,8 @@ import (
 	"cmp"
 	"fmt"
 	"path/filepath"
+	"slices"
+	"strings"
 
 	projectplugin "github.com/cunninghamcard-bit/attention/native/plugins/project"
 	"github.com/cunninghamcard-bit/attention/native/plugins/tabtypes"
@@ -323,4 +325,93 @@ func (ws *Workspace) goHistory(t *tab, delta int) {
 	if moved {
 		ws.show(t, next)
 	}
+}
+
+// handlePathMoved migrates open tabs and recent files when a file or directory
+// is renamed or moved across projects, preserving tab IDs so editors keep
+// their buffers and scroll state (RFC 0008 §7.2).
+func (ws *Workspace) handlePathMoved(ev projectplugin.PathMoved) {
+	oldPath := filepath.Clean(ev.OldPath)
+	newPath := filepath.Clean(ev.NewPath)
+	if oldPath == "" || newPath == "" || oldPath == newPath {
+		return
+	}
+	changed := false
+	for _, g := range ws.allGroups() {
+		for _, t := range g.tabs {
+			if t.empty || t.path == "" {
+				continue
+			}
+			next, ok := rewritePath(t.path, oldPath, newPath, ev.IsDir)
+			if !ok {
+				continue
+			}
+			t.path = next
+			t.address = ws.addressOf(next)
+			t.title = filepath.Base(next)
+			if t.hold != nil {
+				t.hold()
+			}
+			t.hold = ws.res.Hold(t.address)
+			changed = true
+		}
+	}
+	for i, p := range ws.recentFiles {
+		if next, ok := rewritePath(p, oldPath, newPath, ev.IsDir); ok {
+			ws.recentFiles[i] = next
+			changed = true
+		}
+	}
+	if changed {
+		ws.changed()
+	}
+}
+
+// handlePathDeleted closes open tabs and prunes recent files matching a trashed
+// or deleted path (or any file inside a deleted directory).
+func (ws *Workspace) handlePathDeleted(ev projectplugin.PathDeleted) {
+	target := filepath.Clean(ev.Path)
+	if target == "" {
+		return
+	}
+	var toClose []*tab
+	for _, g := range ws.allGroups() {
+		for _, t := range g.tabs {
+			if t.empty || t.path == "" {
+				continue
+			}
+			if matchesPath(t.path, target, ev.IsDir) {
+				toClose = append(toClose, t)
+			}
+		}
+	}
+	ws.recentFiles = slices.DeleteFunc(ws.recentFiles, func(p string) bool {
+		return matchesPath(p, target, ev.IsDir)
+	})
+	if len(toClose) > 0 {
+		ws.closeTabs(toClose)
+	}
+}
+
+func rewritePath(path, oldPath, newPath string, isDir bool) (string, bool) {
+	clean := filepath.Clean(path)
+	if clean == oldPath {
+		return newPath, true
+	}
+	if !isDir {
+		return "", false
+	}
+	prefix := oldPath + string(filepath.Separator)
+	if suffix, ok := strings.CutPrefix(clean, prefix); ok {
+		return filepath.Join(newPath, suffix), true
+	}
+	return "", false
+}
+
+func matchesPath(path, target string, isDir bool) bool {
+	clean := filepath.Clean(path)
+	if clean == target {
+		return true
+	}
+	return isDir && strings.HasPrefix(clean, target+string(filepath.Separator))
 }

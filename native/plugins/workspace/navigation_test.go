@@ -41,3 +41,44 @@ func TestLayoutHistoryUndoAndRedoSplit(t *testing.T) {
 		t.Fatalf("after RedoLayout: groups=%d, want 2", len(ws.groups()))
 	}
 }
+
+func TestHandlePathMovedAndDeletedMigratesOpenTabs(t *testing.T) {
+	ws := newWorkspace(t.Context(), nil, nil, nil, nil, nil, nil, nil, fsplugin.FS{}, projectplugin.Project{})
+	ws.setMounts([]projectplugin.Mount{
+		{ID: "a", Name: "alpha", Path: "/alpha"},
+		{ID: "b", Name: "beta", Path: "/beta"},
+	})
+
+	ws.Open("/alpha/pkg/main.go", nil, false)
+	origTab := ws.activeTab()
+	origID := origTab.id
+
+	// Single-file cross-project move preserves tab ID and migrates path/address/project.
+	ws.handlePathMoved(projectplugin.PathMoved{
+		OldPath: "/alpha/pkg/main.go",
+		NewPath: "/beta/cmd/app.go",
+		IsDir:   false,
+	})
+	if ws.ActivePath() != "/beta/cmd/app.go" || ws.activeTab().id != origID {
+		t.Fatalf("after file move: path=%q id=%d (want /beta/cmd/app.go, id=%d)", ws.ActivePath(), ws.activeTab().id, origID)
+	}
+	if m, ok := ws.ActiveProject(); !ok || m.ID != "b" {
+		t.Fatalf("ActiveProject after cross-project move = %+v, %v", m, ok)
+	}
+
+	// Directory move migrates nested open tabs.
+	ws.handlePathMoved(projectplugin.PathMoved{
+		OldPath: "/beta/cmd",
+		NewPath: "/beta/internal",
+		IsDir:   true,
+	})
+	if ws.ActivePath() != "/beta/internal/app.go" {
+		t.Fatalf("after dir move: path=%q, want /beta/internal/app.go", ws.ActivePath())
+	}
+
+	// Delete closes matching open tabs.
+	ws.handlePathDeleted(projectplugin.PathDeleted{Path: "/beta/internal", IsDir: true})
+	if ws.ActivePath() != "" {
+		t.Fatalf("after dir delete: active path = %q, want empty", ws.ActivePath())
+	}
+}

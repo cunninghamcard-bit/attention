@@ -337,7 +337,7 @@ func (s *Service) cliMove(ctx context.Context, a actions.Args) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := s.fs.Rename(ctx, abs, destAbs); err != nil {
+	if err := s.MovePath(ctx, abs, destAbs); err != nil {
 		return "", err
 	}
 	return "Moved: " + s.display(ctx, abs) + " -> " + s.display(ctx, destAbs), nil
@@ -363,7 +363,7 @@ func (s *Service) cliRename(ctx context.Context, a actions.Args) (string, error)
 	if err := s.requireInside(ctx, destAbs); err != nil {
 		return "", err
 	}
-	if err := s.fs.Rename(ctx, abs, destAbs); err != nil {
+	if err := s.MovePath(ctx, abs, destAbs); err != nil {
 		return "", err
 	}
 	return "Renamed: " + s.display(ctx, abs) + " -> " + s.display(ctx, destAbs), nil
@@ -381,14 +381,11 @@ func (s *Service) cliDelete(ctx context.Context, a actions.Args) (string, error)
 		return "", err
 	}
 	disp := s.display(ctx, abs)
-	if a.Has("permanent") {
-		if err := s.fs.Remove(ctx, abs); err != nil {
-			return "", err
-		}
-		return "Deleted permanently: " + disp, nil
-	}
-	if err := s.fs.Trash(ctx, abs); err != nil {
+	if err := s.DeletePath(ctx, abs, a.Has("permanent")); err != nil {
 		return "", err
+	}
+	if a.Has("permanent") {
+		return "Deleted permanently: " + disp, nil
 	}
 	return "Moved to trash: " + disp, nil
 }
