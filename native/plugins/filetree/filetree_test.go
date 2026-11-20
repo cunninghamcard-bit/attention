@@ -6,6 +6,7 @@ import (
 	"time"
 
 	fsplugin "github.com/cunninghamcard-bit/attention/native/plugins/fs"
+	"github.com/cunninghamcard-bit/attention/native/plugins/notice"
 	projectplugin "github.com/cunninghamcard-bit/attention/native/plugins/project"
 )
 
@@ -154,6 +155,40 @@ func TestRemovingActiveMountFallsBackToOther(t *testing.T) {
 	p.next(t) // /a re-listed as Other dir
 	if tr.activeMount != "" || tr.otherDir != "/a" {
 		t.Fatalf("after removing mount: activeMount=%q otherDir=%q", tr.activeMount, tr.otherDir)
+	}
+}
+
+func TestDuplicateAndTrashEntriesEmitNotices(t *testing.T) {
+	tr, p := testTree(t, listingsAB())
+	tr.notify = notice.New(func(fn func()) { fn() })
+	var dupSrc, delPath string
+	var delPerm bool
+	tr.project.DuplicatePath = func(_ context.Context, src string) (string, error) {
+		dupSrc = src
+		return "/a/f copy.md", nil
+	}
+	tr.project.DeletePath = func(_ context.Context, path string, permanent bool) error {
+		delPath, delPerm = path, permanent
+		return nil
+	}
+	tr.setMounts(mountA())
+	p.next(t) // /a
+
+	tr.duplicateEntry("/a/f.md")
+	p.next(t) // reloadDir trigger
+	p.next(t) // loadDir result
+	if dupSrc != "/a/f.md" {
+		t.Fatalf("DuplicatePath called with %q", dupSrc)
+	}
+
+	tr.trashEntry("/a/f.md")
+	p.next(t) // reloadDir trigger
+	p.next(t) // loadDir result
+	if delPath != "/a/f.md" || delPerm {
+		t.Fatalf("DeletePath called with path=%q permanent=%v", delPath, delPerm)
+	}
+	if tr.notify.Count() != 2 {
+		t.Fatalf("notice count = %d, want 2", tr.notify.Count())
 	}
 }
 

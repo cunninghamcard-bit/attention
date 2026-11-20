@@ -21,6 +21,7 @@ import (
 	"github.com/cunninghamcard-bit/acard-ui/components/popover"
 	"github.com/cunninghamcard-bit/acard-ui/components/tooltip"
 	"github.com/cunninghamcard-bit/acard-ui/icon"
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/cunninghamcard-bit/attention/native/internal/watchq"
@@ -513,10 +514,8 @@ func (tr *Tree) view(c *ui.Context) {
 			if ws != nil {
 				tooltip.Tooltip(c, row, tooltip.TooltipProps{Text: ws.Display(e.Path)})
 			}
-			if r.mount != nil {
-				m := *r.mount
-				row.ContextMenu(func(menu *ui.Menu) { tr.colorMenu(menu, m) })
-			}
+			rowCopy := r
+			row.ContextMenu(func(menu *ui.Menu) { tr.entryMenu(menu, rowCopy) })
 			row.Children(func() {
 				if e.Dir {
 					d := tr.dirs[e.Path]
@@ -870,6 +869,125 @@ func (tr *Tree) actions(c *ui.Context) {
 		tr.toggleCollapseAll(!allCollapsed)
 	}
 	tooltip.Tooltip(c, collapse, tooltip.TooltipProps{Text: collapseTip})
+}
+
+// entryMenu builds the right-click menu for a file, subdirectory, or mount
+// row in the file tree (RFC 0008 §7.1 / RFC 0009 Batch 2).
+func (tr *Tree) entryMenu(menu *ui.Menu, r treeRow) {
+	e := r.entry
+	display := e.Path
+	if tr.ws != nil {
+		display = tr.ws.Display(e.Path)
+	}
+	if r.mount != nil {
+		m := *r.mount
+		tr.colorMenu(menu, m)
+		menu.Separator()
+		if menu.Item("Copy absolute path").Chosen() {
+			mygo.Clipboard.WriteText(m.Path)
+			tr.info("Copied path", m.Path)
+		}
+		if menu.Item("Reveal in Finder").Chosen() {
+			go mygo.Shell.ShowItemInFolder(m.Path)
+		}
+		if tr.project.RemoveMount != nil {
+			menu.Separator()
+			if menu.Item("Remove project").Chosen() {
+				tr.removeProject(m.ID, m.Name)
+			}
+		}
+		return
+	}
+	if !e.Dir {
+		if tr.ws != nil && menu.Item("Open in split").Chosen() {
+			tr.ws.OpenSplitPath(e.Path)
+		}
+		if tr.project.DuplicatePath != nil && menu.Item("Duplicate").Chosen() {
+			tr.duplicateEntry(e.Path)
+		}
+		menu.Separator()
+	}
+	if menu.Item("Copy path").Chosen() {
+		mygo.Clipboard.WriteText(display)
+		tr.info("Copied path", display)
+	}
+	if menu.Item("Copy absolute path").Chosen() {
+		mygo.Clipboard.WriteText(e.Path)
+		tr.info("Copied path", e.Path)
+	}
+	if menu.Item("Reveal in Finder").Chosen() {
+		go mygo.Shell.ShowItemInFolder(e.Path)
+	}
+	if tr.project.DeletePath != nil {
+		menu.Separator()
+		if menu.Item("Move to Trash").Chosen() {
+			tr.trashEntry(e.Path)
+		}
+	}
+}
+
+func (tr *Tree) info(title, msg string) {
+	if tr.notify != nil && msg != "" {
+		tr.notify.Info(title, msg)
+	}
+}
+
+func (tr *Tree) duplicateEntry(path string) {
+	if tr.project.DuplicatePath == nil {
+		return
+	}
+	go func() {
+		dst, err := tr.project.DuplicatePath(tr.ctx, path)
+		if err != nil {
+			if tr.ctx.Err() == nil {
+				tr.fail("Duplicate failed", err.Error())
+			}
+			return
+		}
+		if tr.notify != nil {
+			tr.notify.Success("Duplicated", filepath.Base(dst))
+		}
+		tr.post(func() {
+			if d := tr.dirs[filepath.Dir(dst)]; d != nil && d.expanded {
+				tr.loadDir(d)
+			}
+		})
+	}()
+}
+
+func (tr *Tree) trashEntry(path string) {
+	if tr.project.DeletePath == nil {
+		return
+	}
+	go func() {
+		if err := tr.project.DeletePath(tr.ctx, path, false); err != nil {
+			if tr.ctx.Err() == nil {
+				tr.fail("Move to Trash failed", err.Error())
+			}
+			return
+		}
+		tr.info("Moved to Trash", filepath.Base(path))
+		tr.post(func() {
+			if d := tr.dirs[filepath.Dir(path)]; d != nil && d.expanded {
+				tr.loadDir(d)
+			}
+		})
+	}()
+}
+
+func (tr *Tree) removeProject(id, name string) {
+	if tr.project.RemoveMount == nil {
+		return
+	}
+	go func() {
+		if err := tr.project.RemoveMount(tr.ctx, id); err != nil {
+			if tr.ctx.Err() == nil {
+				tr.fail("Remove project failed", err.Error())
+			}
+			return
+		}
+		tr.info("Removed project", name)
+	}()
 }
 
 // colorMenu is a project's Color submenu: the presets, then Default.
