@@ -192,12 +192,27 @@ func (ws *Workspace) OpenSplit(address string, o OpenOptions) error {
 	return err
 }
 
+// OpenSplitPath shows path beside the focused card in a right split.
+func (ws *Workspace) OpenSplitPath(path string) {
+	_ = ws.OpenSplit(ws.addressOf(path), OpenOptions{})
+}
+
 // ActivePath is the active tab's file path, or "" when no file is active.
 func (ws *Workspace) ActivePath() string {
 	if t := ws.activeTab(); t != nil && !t.empty {
 		return t.path
 	}
 	return ""
+}
+
+// ActiveProject is the project (mount) holding the active tab's file, false
+// when no file is active or the active file is outside every mount (Other).
+func (ws *Workspace) ActiveProject() (projectplugin.Mount, bool) {
+	p := ws.ActivePath()
+	if p == "" {
+		return projectplugin.Mount{}, false
+	}
+	return ws.Project(p)
 }
 
 // ActiveTab is the active tab, or ok false when none is active or the

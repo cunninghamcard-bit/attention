@@ -10,12 +10,14 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/arcships/rutis/go/rutis"
 	"github.com/cunninghamcard-bit/acard-ui/components/button"
+	"github.com/cunninghamcard-bit/acard-ui/components/popover"
 	"github.com/cunninghamcard-bit/acard-ui/components/tooltip"
 	"github.com/cunninghamcard-bit/acard-ui/icon"
 	"github.com/egoist/mygo/ui"
@@ -158,14 +160,18 @@ type Tree struct {
 	post    func(func())
 	watches *watchq.Queue
 
-	mounts       []projectplugin.Mount
-	mountsLoaded bool
-	dirs         map[string]*dirNode
-	rows         []treeRow
-	rowsDirty    bool
-	notice       string // a watch error
-	shown        string // the mount of the active tab's file, "" for every mount
-	active       string // the active tab's file, as last followed
+	mounts         []projectplugin.Mount
+	mountsLoaded   bool
+	dirs           map[string]*dirNode
+	rows           []treeRow
+	rowsDirty      bool
+	notice         string // a watch error
+	active         string // the active tab's file, as last followed
+	activeMount    string // mount path owning active, "" when none or Other
+	browsing       string // mount path currently browsed in the tree, "" for all mounts
+	browsingPinned bool   // true when the user manually switched browsing via the switcher
+	otherDir       string // parent directory shown for an active file outside every mount
+	switcherOpen   bool   // project switcher popover state
 	// pendingExpanded are session-restored paths to open once they appear
 	// as a mount or in a listing. Restore may run before mounts arrive;
 	// we do not stat.
@@ -200,7 +206,12 @@ func (tr *Tree) setMounts(ms []projectplugin.Mount) {
 			tr.loadDir(d)
 		}
 	}
+	if tr.browsingPinned && tr.browsing != "" && !keep[tr.browsing] {
+		tr.browsingPinned = false
+		tr.browsing = ""
+	}
 	tr.applyPending()
+	tr.syncMountsAfterChange()
 	tr.rowsDirty = true
 }
 
@@ -415,13 +426,18 @@ func (tr *Tree) treeRows() []treeRow {
 			}
 		}
 	}
+	if tr.otherDir != "" && !tr.browsingPinned {
+		walk(tr.otherDir, 0)
+		tr.rowsDirty = false
+		return tr.rows
+	}
 	for i := range tr.mounts {
 		m := &tr.mounts[i]
 		switch {
-		case tr.shown == "":
+		case tr.browsing == "":
 			tr.rows = append(tr.rows, treeRow{depth: 0, entry: fsplugin.Entry{Name: m.Name, Path: m.Path, Dir: true}, mount: m})
 			walk(m.Path, 1)
-		case m.Path == tr.shown:
+		case m.Path == tr.browsing:
 			walk(m.Path, 0)
 		}
 	}
@@ -445,6 +461,7 @@ func (tr *Tree) view(c *ui.Context) {
 			ui.Text(c, "Loading…").TextColor(t.TextMuted).Padding(8, 12)
 			return
 		}
+		tr.contextBanner(c)
 		rows := tr.treeRows()
 		app := tr.app.Settings()
 		ui.List(c, nil, len(rows), func(i int) {
@@ -456,8 +473,8 @@ func (tr *Tree) view(c *ui.Context) {
 				if e.Dir {
 					tr.toggleDir(e.Path)
 				} else if ws != nil && row.ClickModifiers()&ui.Cmd != 0 {
-					// Mod-click opens a new tab (attention's Keymap.isModEvent).
-					ws.Open(e.Path, nil, true)
+					// Cmd-click opens the file in a right split for cross-project comparison (RFC 0008 §4.2).
+					ws.OpenSplitPath(e.Path)
 				} else if ws != nil {
 					ws.OpenBeside(e.Path)
 				}
@@ -541,63 +558,264 @@ func (tr *Tree) folders(c *ui.Context, remove func(context.Context, string) erro
 	}
 }
 
-// follow shows the project of the active tab's file, current, and opens
-// the folders down to it when it changes; a page, which belongs to no
-// project, shows every mount.
+// follow syncs ActiveProject from the active tab's file and keeps
+// BrowsingProject decoupled while the user explicitly browses another project
+// (RFC 0008 §4-§5).
 func (tr *Tree) follow(current string) {
 	if !tr.mountsLoaded {
 		return
 	}
-	shown := ""
+	activeMount := ""
 	if m, _, ok := projectplugin.MountOf(tr.mounts, current); ok {
-		shown = m.Path
+		activeMount = m.Path
 	}
-	if shown != tr.shown {
-		tr.shown = shown
+	if current != tr.active {
+		tr.active = current
+		tr.activeMount = activeMount
+		tr.browsingPinned = false
+		switch {
+		case activeMount != "":
+			tr.setOtherDir("")
+			tr.browsing = activeMount
+			tr.expandAncestors(current, activeMount)
+		case current != "":
+			tr.browsing = ""
+			tr.setOtherDir(filepath.Dir(current))
+		default:
+			tr.setOtherDir("")
+			tr.browsing = ""
+		}
 		tr.rowsDirty = true
-	}
-	if current == tr.active {
 		return
 	}
-	tr.active = current
-	if shown == "" {
+	if activeMount != tr.activeMount {
+		tr.activeMount = activeMount
+		tr.syncMountsAfterChange()
+	}
+}
+
+func (tr *Tree) syncMountsAfterChange() {
+	if !tr.mountsLoaded {
 		return
 	}
-	for dir := filepath.Dir(current); dir == shown || isUnder(dir, shown); dir = filepath.Dir(dir) {
+	activeMount := ""
+	if m, _, ok := projectplugin.MountOf(tr.mounts, tr.active); ok {
+		activeMount = m.Path
+	}
+	tr.activeMount = activeMount
+	if tr.browsingPinned {
+		return
+	}
+	switch {
+	case activeMount != "":
+		tr.setOtherDir("")
+		tr.browsing = activeMount
+		tr.expandAncestors(tr.active, activeMount)
+	case tr.active != "":
+		tr.browsing = ""
+		tr.setOtherDir(filepath.Dir(tr.active))
+	default:
+		tr.setOtherDir("")
+		tr.browsing = ""
+	}
+	tr.rowsDirty = true
+}
+
+func (tr *Tree) expandAncestors(filePath, root string) {
+	if filePath == "" || root == "" {
+		return
+	}
+	for dir := filepath.Dir(filePath); dir == root || isUnder(dir, root); dir = filepath.Dir(dir) {
 		if d := tr.dir(dir); !d.expanded {
 			d.expanded = true
 			tr.loadDir(d)
 			tr.rowsDirty = true
 		}
-		if dir == shown {
+		if dir == root {
 			break
 		}
 	}
 }
 
-// shownMount is the mount the tree shows, ok false while it shows every
-// mount.
-func (tr *Tree) shownMount() (projectplugin.Mount, bool) {
-	for _, m := range tr.mounts {
-		if m.Path == tr.shown {
-			return m, true
-		}
-	}
-	return projectplugin.Mount{}, false
-}
-
-// heading is the section's header: the shown project's name, a menu of
-// its colors on right click.
-func (tr *Tree) heading(c *ui.Context) {
-	m, ok := tr.shownMount()
-	if !ok {
-		aui.SectionLabel(c, "Projects")
+func (tr *Tree) setOtherDir(dir string) {
+	if tr.otherDir == dir {
 		return
 	}
-	ui.Row(c).Grow(1).MinWidth(0).Gap(8).AlignItems(ui.Center).ContextMenu(func(menu *ui.Menu) { tr.colorMenu(menu, m) }).
-		Children(func() {
-			ui.Text(c, m.Name).FontSize(13).FontWeight(600).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
+	if tr.otherDir != "" {
+		if _, _, underMount := projectplugin.MountOf(tr.mounts, tr.otherDir); !underMount {
+			tr.forget(tr.otherDir)
+		}
+	}
+	tr.otherDir = dir
+	if dir != "" {
+		d := tr.dir(dir)
+		if !d.expanded {
+			d.expanded = true
+			tr.loadDir(d)
+		}
+	}
+	tr.rowsDirty = true
+}
+
+// browseProject switches the tree to mountPath (or "" for all projects) without
+// changing the active file in the center canvas.
+func (tr *Tree) browseProject(mountPath string) {
+	tr.browsing = mountPath
+	tr.browsingPinned = true
+	tr.setOtherDir("")
+	if mountPath != "" {
+		d := tr.dir(mountPath)
+		if !d.expanded {
+			d.expanded = true
+			tr.loadDir(d)
+		}
+	}
+	tr.rowsDirty = true
+}
+
+// backToActive restores BrowsingProject to follow ActiveProject (or Other).
+func (tr *Tree) backToActive() {
+	tr.browsingPinned = false
+	tr.syncMountsAfterChange()
+}
+
+func (tr *Tree) isBrowsingOther() bool {
+	if !tr.browsingPinned {
+		return false
+	}
+	if tr.active == "" {
+		return false
+	}
+	return tr.browsing != tr.activeMount
+}
+
+func (tr *Tree) mountByPath(path string) (projectplugin.Mount, bool) {
+	i := slices.IndexFunc(tr.mounts, func(m projectplugin.Mount) bool { return m.Path == path })
+	if i < 0 {
+		return projectplugin.Mount{}, false
+	}
+	return tr.mounts[i], true
+}
+
+// shownMount is the mount currently browsed by the tree, false when showing
+// every mount or an Other single-folder view.
+func (tr *Tree) shownMount() (projectplugin.Mount, bool) {
+	if tr.otherDir != "" && !tr.browsingPinned {
+		return projectplugin.Mount{}, false
+	}
+	return tr.mountByPath(tr.browsing)
+}
+
+func (tr *Tree) addAsProject(dir string) {
+	if dir == "" || tr.project.AddMount == nil {
+		return
+	}
+	go func() {
+		if _, err := tr.project.AddMount(tr.ctx, dir); err != nil && tr.ctx.Err() == nil {
+			tr.post(func() { tr.notice = err.Error() })
+		}
+	}()
+}
+
+// contextBanner shows either the "Browsing B · Back to A" bar when detached
+// from ActiveProject, or the "Add as project" bar for Other files.
+func (tr *Tree) contextBanner(c *ui.Context) {
+	t := c.Theme()
+	if tr.isBrowsingOther() {
+		backLabel := "Back to active"
+		if am, ok := tr.mountByPath(tr.activeMount); ok {
+			backLabel = "Back to " + am.Name
+		} else if tr.active != "" {
+			backLabel = "Back to Other"
+		}
+		ui.Row(c).Key("filetree:browsing-banner").FillWidth().Padding(4, 10).Gap(6).AlignItems(ui.Center).Children(func() {
+			label := "All projects"
+			if bm, ok := tr.shownMount(); ok {
+				label = "Browsing " + bm.Name
+			}
+			ui.Text(c, label).FontSize(11).TextColor(t.TextMuted).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+			if button.Button(c.Key("filetree:back-active"), button.ButtonProps{
+				Variant: button.ButtonGhost, Size: button.ButtonSm,
+				Children: func() { ui.Text(c, backLabel).FontSize(11) },
+			}).Clicked() {
+				tr.backToActive()
+			}
 		})
+		return
+	}
+	if tr.otherDir != "" && !tr.browsingPinned {
+		dir := tr.otherDir
+		ui.Row(c).Key("filetree:other-banner").FillWidth().Padding(4, 10).Gap(6).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, "Outside workspace").FontSize(11).TextColor(t.TextMuted).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+			if button.Button(c.Key("filetree:add-as-project"), button.ButtonProps{
+				Variant: button.ButtonSecondary, Size: button.ButtonSm,
+				Children: func() { ui.Text(c, "Add as project").FontSize(11) },
+			}).Clicked() {
+				tr.addAsProject(dir)
+			}
+		})
+	}
+}
+
+// heading is the section's header: a clickable project switcher popover
+// showing the currently browsed project (or Other / Projects).
+func (tr *Tree) heading(c *ui.Context) {
+	t := c.Theme()
+	m, hasMount := tr.shownMount()
+	title := "Projects"
+	switch {
+	case hasMount:
+		title = m.Name
+	case tr.otherDir != "" && !tr.browsingPinned:
+		title = "Other · " + filepath.Base(tr.otherDir)
+	}
+	trigger := ui.Row(c).Key("filetree:switcher-trigger").Grow(1).MinWidth(0).Gap(6).AlignItems(ui.Center).Cursor(ui.CursorPointer)
+	if hasMount {
+		cm := m
+		trigger.ContextMenu(func(menu *ui.Menu) { tr.colorMenu(menu, cm) })
+	}
+	trigger.Children(func() {
+		if hasMount {
+			col, _ := aui.ParseColor(m.Color)
+			aui.Dot(c, col)
+		}
+		ui.Text(c, title).FontSize(13).FontWeight(600).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
+		ui.Icon(c, icon.ChevronDown.SVG()).Size(12, 12).TextColor(t.TextMuted).Shrink(0)
+	})
+	if trigger.Clicked() {
+		tr.switcherOpen = !tr.switcherOpen
+	}
+	popover.Popover(c.Key("filetree:switcher"), trigger, &tr.switcherOpen, popover.PopoverProps{
+		Label: "Switch project",
+		Panel: func(panel ui.Element) ui.Element { return panel.MinWidth(180).Padding(4) },
+		Content: func() {
+			ui.Column(c).FillWidth().Gap(2).Children(func() {
+				for _, proj := range tr.mounts {
+					p := proj
+					selected := hasMount && m.Path == p.Path
+					row := aui.SideRow(c, aui.SideRowProps{Key: "sw:" + p.ID, Selected: selected, Height: 28})
+					if row.Clicked() {
+						tr.browseProject(p.Path)
+						tr.switcherOpen = false
+					}
+					row.Children(func() {
+						col, _ := aui.ParseColor(p.Color)
+						aui.Dot(c, col)
+						ui.Text(c, p.Name).FontSize(12).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+					})
+				}
+				allSelected := !hasMount && tr.otherDir == ""
+				allRow := aui.SideRow(c, aui.SideRowProps{Key: "sw:all", Selected: allSelected, Height: 28})
+				if allRow.Clicked() {
+					tr.browseProject("")
+					tr.switcherOpen = false
+				}
+				allRow.Children(func() {
+					ui.Text(c, "All projects").FontSize(12).TextColor(t.TextMuted)
+				})
+			})
+		},
+	})
 }
 
 // actions are the section's Add project… and Collapse all.
