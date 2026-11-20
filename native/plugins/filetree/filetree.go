@@ -17,6 +17,7 @@ import (
 
 	"github.com/arcships/rutis/go/rutis"
 	"github.com/cunninghamcard-bit/acard-ui/components/button"
+	"github.com/cunninghamcard-bit/acard-ui/components/emptystate"
 	"github.com/cunninghamcard-bit/acard-ui/components/popover"
 	"github.com/cunninghamcard-bit/acard-ui/components/tooltip"
 	"github.com/cunninghamcard-bit/acard-ui/icon"
@@ -463,6 +464,21 @@ func (tr *Tree) view(c *ui.Context) {
 		}
 		tr.contextBanner(c)
 		rows := tr.treeRows()
+		if len(rows) == 0 {
+			title, desc := "No projects yet", "Add a folder to browse its files here."
+			if len(tr.mounts) > 0 || tr.otherDir != "" {
+				title, desc = "Empty folder", "No files in this directory."
+			}
+			ui.Box(c).Padding(20, 12).Children(func() {
+				emptystate.EmptyState(c.Key("filetree:empty"), emptystate.EmptyStateProps{
+					Title:       title,
+					Description: desc,
+					IconKey:     "folder",
+					Icon:        func() ui.Element { return ui.Icon(c, icon.Folder.SVG()).Size(20, 20) },
+				})
+			})
+			return
+		}
 		app := tr.app.Settings()
 		ui.List(c, nil, len(rows), func(i int) {
 			r := rows[i]

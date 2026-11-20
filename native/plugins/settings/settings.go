@@ -11,6 +11,9 @@ import (
 
 	"github.com/arcships/rutis/go/rutis"
 	"github.com/cunninghamcard-bit/acard-ui/components/button"
+	"github.com/cunninghamcard-bit/acard-ui/components/emptystate"
+	"github.com/cunninghamcard-bit/acard-ui/components/searchfield"
+	"github.com/cunninghamcard-bit/acard-ui/icon"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
@@ -283,7 +286,7 @@ func (s *Settings) body(c *ui.Context, options, core []slots.SettingsSection, cu
 	ui.Row(c).FillWidth().Height(h).AlignItems(ui.Stretch).Background(t.Background).Children(func() {
 		ui.Column(c).Width(min(max(w*0.25, 190), 230)).Shrink(0).FillHeight().Gap(8).
 			Background(t.Surface).BorderWidth(0, 1, 0, 0).BorderColor(t.Border).Padding(12).Children(func() {
-			aui.SearchField(c, &s.query, "Search settings", false).Label("Search settings").FillWidth()
+			searchfield.SearchField(c.Key("settings:search"), &s.query, searchfield.SearchFieldProps{Placeholder: "Search settings"}).Label("Search settings").FillWidth()
 			ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 				ui.Column(c).FillWidth().Gap(2).Children(func() {
 					s.group(c, "Options", options)
@@ -294,7 +297,12 @@ func (s *Settings) body(c *ui.Context, options, core []slots.SettingsSection, cu
 		ui.Scroll(c).Grow(1).Fill().Background(t.Background).Children(func() {
 			ui.Column(c).FillWidth().Padding(28, 36, 36, 36).Gap(20).Children(func() {
 				if cur == nil {
-					ui.Text(c, "No settings match.").TextColor(t.TextMuted)
+					emptystate.EmptyState(c.Key("settings:empty"), emptystate.EmptyStateProps{
+						Title:       "No matching settings",
+						Description: "Try a different keyword or clear the search filter.",
+						IconKey:     "search",
+						Icon:        func() ui.Element { return ui.Icon(c, icon.Search.SVG()).Size(20, 20) },
+					})
 					return
 				}
 				cur.View(c)

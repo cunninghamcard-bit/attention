@@ -19,6 +19,8 @@ import (
 
 	"github.com/arcships/rutis/go/rutis"
 	"github.com/cunninghamcard-bit/acard-ui/components/button"
+	"github.com/cunninghamcard-bit/acard-ui/components/emptystate"
+	"github.com/cunninghamcard-bit/acard-ui/components/searchfield"
 	"github.com/cunninghamcard-bit/acard-ui/components/selectmenu"
 	"github.com/cunninghamcard-bit/acard-ui/components/toggleswitch"
 	"github.com/cunninghamcard-bit/acard-ui/components/tooltip"
@@ -314,7 +316,7 @@ func (s *Search) view(c *ui.Context, p slots.PanelProps) {
 	ui.Column(c).Fill().Children(func() {
 		ui.Row(c).Padding(8, 8, 4, 8).Gap(4).AlignItems(ui.Center).Children(func() {
 			ui.Box(c).Grow(1).Children(func() {
-				field := aui.SearchField(c, &s.query, "Search...", false)
+				field := searchfield.SearchField(c.Key("search:input"), &s.query, searchfield.SearchFieldProps{Placeholder: "Search..."})
 				field.Label("Search")
 				if p.Reveal != s.revealed {
 					s.revealed = p.Reveal
@@ -353,6 +355,14 @@ func (s *Search) view(c *ui.Context, p slots.PanelProps) {
 			ui.Text(c, s.err).FontSize(12).TextColor(t.Danger).Padding(4, 12)
 		}
 		if s.ran == "" {
+			ui.Box(c).Padding(20, 12).Children(func() {
+				emptystate.EmptyState(c.Key("search:idle"), emptystate.EmptyStateProps{
+					Title:       "Search across projects",
+					Description: "Type keywords, path:, file:, or ext: filters.",
+					IconKey:     "search",
+					Icon:        func() ui.Element { return ui.Icon(c, icon.Search.SVG()).Size(20, 20) },
+				})
+			})
 			return
 		}
 		ui.Row(c).Padding(4, 12).Gap(8).AlignItems(ui.Center).Children(func() {
@@ -363,7 +373,14 @@ func (s *Search) view(c *ui.Context, p slots.PanelProps) {
 			}
 		})
 		if !s.loading && s.err == "" && len(s.results) == 0 {
-			ui.Text(c, "No matches found").TextColor(t.TextMuted).Padding(12)
+			ui.Box(c).Padding(20, 12).Children(func() {
+				emptystate.EmptyState(c.Key("search:empty"), emptystate.EmptyStateProps{
+					Title:       "No matches found",
+					Description: "Try a broader query or check your filters.",
+					IconKey:     "search-x",
+					Icon:        func() ui.Element { return ui.Icon(c, icon.Search.SVG()).Size(20, 20) },
+				})
+			})
 			return
 		}
 		rows := s.flatten()

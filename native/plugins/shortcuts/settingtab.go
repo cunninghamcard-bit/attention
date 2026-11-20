@@ -5,6 +5,9 @@ import (
 	"strings"
 
 	"github.com/cunninghamcard-bit/acard-ui/components/button"
+	"github.com/cunninghamcard-bit/acard-ui/components/emptystate"
+	"github.com/cunninghamcard-bit/acard-ui/components/kbd"
+	"github.com/cunninghamcard-bit/acard-ui/components/searchfield"
 	"github.com/cunninghamcard-bit/acard-ui/components/tooltip"
 	"github.com/cunninghamcard-bit/acard-ui/icon"
 	"github.com/egoist/mygo/ui"
@@ -39,8 +42,18 @@ func (s *Shortcuts) hotkeysTab(c *ui.Context) {
 		s.record(c)
 	}
 	aui.SettingsSection(c, "Hotkeys", func() {
-		aui.SearchField(c, &s.filter, "Search commands...", false).Label("Search commands").FillWidth()
-		for _, cmd := range s.matching(s.filter) {
+		searchfield.SearchField(c.Key("hotkeys:search"), &s.filter, searchfield.SearchFieldProps{Placeholder: "Search commands..."}).Label("Search commands").FillWidth()
+		cmds := s.matching(s.filter)
+		if len(cmds) == 0 {
+			emptystate.EmptyState(c.Key("hotkeys:empty"), emptystate.EmptyStateProps{
+				Title:       "No matching commands",
+				Description: "Try another command name or clear the search.",
+				IconKey:     "search",
+				Icon:        func() ui.Element { return ui.Icon(c, icon.Search.SVG()).Size(20, 20) },
+			})
+			return
+		}
+		for _, cmd := range cmds {
 			aui.PreferenceRow(c, cmd.Title, cmd.ID, func() { s.commandHotkeys(c, cmd) })
 		}
 	})
@@ -55,7 +68,7 @@ func (s *Shortcuts) commandHotkeys(c *ui.Context, cmd actions.Command) {
 		}
 		for i, h := range hs {
 			conflicts := s.Conflicts(cmd, h)
-			chip := ui.Row(c).Key("hotkey:"+cmd.ID+":"+Format(h)).Height(24).Padding(0, 2, 0, 8).Gap(2).Radius(6).
+			chip := ui.Row(c).Key("hotkey:"+cmd.ID+":"+Format(h)).Height(24).Padding(0, 2, 0, 4).Gap(2).Radius(6).
 				Background(t.Surface).AlignItems(ui.Center)
 			if len(conflicts) > 0 {
 				names := make([]string, len(conflicts))
@@ -65,7 +78,7 @@ func (s *Shortcuts) commandHotkeys(c *ui.Context, cmd actions.Command) {
 				tooltip.Tooltip(c, chip.BorderWidth(1).BorderColor(t.Danger), tooltip.TooltipProps{Text: "Conflicts with " + strings.Join(names, ", ")})
 			}
 			chip.Children(func() {
-				ui.Text(c, Format(h)).FontSize(12).SingleLine()
+				kbd.Kbd(c.Key("kbd:"+cmd.ID+":"+Format(h)), kbd.KbdProps{Text: Format(h), Size: kbd.KbdSm})
 				remove := button.Button(c, button.ButtonProps{Label: "Remove hotkey", Variant: button.ButtonGhost, Size: button.ButtonSm,
 					Children: func() { ui.Icon(c, icon.X.SVG()).Size(14, 14) }}).Width(28).PaddingX(0)
 				if remove.Clicked() {
