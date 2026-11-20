@@ -8,6 +8,7 @@ import (
 
 	"github.com/egoist/mygo/ui/editor"
 
+	"github.com/cunninghamcard-bit/attention/native/plugins/appearance"
 	fsplugin "github.com/cunninghamcard-bit/attention/native/plugins/fs"
 	"github.com/cunninghamcard-bit/attention/native/plugins/tabtypes"
 )
@@ -136,5 +137,48 @@ func TestSaveNowAndExternalReload(t *testing.T) {
 	drain()
 	if got := d.Ed.Buffer.String(); got != "v3-external\n" {
 		t.Fatalf("after external reload: got %q, want v3-external\\n", got)
+	}
+}
+
+func TestStatusControlsState(t *testing.T) {
+	d := &Doc{Path: "/repo/main.go"}
+	d.setText(fsplugin.File{Text: "package main\n"})
+	s := appearance.DefaultSettings()
+
+	if got := d.EffectiveTabSize(s); got != 4 {
+		t.Fatalf("default tab size = %d, want 4", got)
+	}
+	d.CycleTabSize(s)
+	if got := d.EffectiveTabSize(s); got != 8 {
+		t.Fatalf("after cycle from 4 = %d, want 8", got)
+	}
+	d.CycleTabSize(s)
+	if got := d.EffectiveTabSize(s); got != 2 {
+		t.Fatalf("after cycle from 8 = %d, want 2", got)
+	}
+	d.SetTabSize(0)
+	if got := d.EffectiveTabSize(s); got != 4 {
+		t.Fatalf("after reset = %d, want 4", got)
+	}
+
+	if d.EffectiveWrap(s) {
+		t.Fatal("default wrap should be false")
+	}
+	d.ToggleWrap(s)
+	if !d.EffectiveWrap(s) {
+		t.Fatal("wrap should be true after toggle")
+	}
+
+	d.SetLanguage(nil)
+	if d.Ed.Buffer.Language() != nil {
+		t.Fatal("language should be nil for Plain Text")
+	}
+	py := editor.LanguageNamed("python")
+	if py == nil {
+		t.Fatal("expected python language")
+	}
+	d.SetLanguage(py)
+	if d.Ed.Buffer.Language() != py {
+		t.Fatalf("language = %v, want Python", d.Ed.Buffer.Language())
 	}
 }

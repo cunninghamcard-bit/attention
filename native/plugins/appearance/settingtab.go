@@ -102,6 +102,7 @@ func (a *Appearance) sections(s Settings) []sectionSpec {
 				a.switchSpec("Italic comments", "Render source code comments in italics.", "italicComments", s.ItalicComments),
 				a.switchSpec("Show line numbers", "Display line numbers in the code editor gutter.", "showLineNumbers", s.ShowLineNums),
 				a.switchSpec("Show indent guides", "Draw vertical indentation guide lines in code buffers.", "showIndentGuides", s.ShowGuides),
+				a.switchSpec("Word wrap", "Wrap long lines at the editor width.", "wordWrap", s.WordWrap),
 			},
 		},
 		{

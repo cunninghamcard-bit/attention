@@ -9,10 +9,12 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/cunninghamcard-bit/acard-ui/components/popover"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
@@ -198,9 +200,12 @@ type Doc struct {
 	nav           *tabtypes.Nav
 	navWant       int
 	// OnNav, optional, runs when a navigation is applied.
-	OnNav  func()
-	selKey [2]int
-	sel    tabtypes.Selection
+	OnNav        func()
+	selKey       [2]int
+	sel          tabtypes.Selection
+	tabSize      int
+	wrapOverride *bool
+	langOpen     bool
 }
 
 // Placeholder draws what stands in for the text, and reports whether it
@@ -232,7 +237,8 @@ func (d *Doc) View(c *ui.Context, id int, th *editor.Theme, s appearance.Setting
 	d.Ed.Theme = th
 	d.Ed.Font = ui.Font{Family: s.EffectiveMonoFont(), Size: s.EffectiveEditorFontSize()}
 	d.Ed.LineHeight = s.EffectiveLineHeight()
-	d.Ed.TabSize = s.EffectiveTabSize()
+	d.Ed.TabSize = d.EffectiveTabSize(s)
+	d.Ed.SoftWrap = d.EffectiveWrap(s)
 	if s.ShowLineNums {
 		d.Ed.LineNumbers = editor.LineNumbersOn
 	} else {
@@ -287,6 +293,165 @@ func (d *Doc) Language(c *ui.Context) {
 		}
 	}
 	ui.Text(c, lang).FontSize(12).TextColor(c.Theme().TextMuted)
+}
+
+// EffectiveTabSize returns the tab's override if set, else s.EffectiveTabSize().
+func (d *Doc) EffectiveTabSize(s appearance.Settings) int {
+	if d != nil && d.tabSize >= 1 && d.tabSize <= 8 {
+		return d.tabSize
+	}
+	return s.EffectiveTabSize()
+}
+
+// EffectiveWrap returns the tab's word-wrap override if set, else s.WordWrap.
+func (d *Doc) EffectiveWrap(s appearance.Settings) bool {
+	if d != nil && d.wrapOverride != nil {
+		return *d.wrapOverride
+	}
+	return s.WordWrap
+}
+
+// SetTabSize sets a per-tab tab width override (0 restores the default).
+func (d *Doc) SetTabSize(n int) {
+	if d == nil {
+		return
+	}
+	if n < 1 || n > 8 {
+		d.tabSize = 0
+		return
+	}
+	d.tabSize = n
+}
+
+// CycleTabSize steps the tab's indent width through 2 -> 4 -> 8 -> 2.
+func (d *Doc) CycleTabSize(s appearance.Settings) {
+	switch d.EffectiveTabSize(s) {
+	case 2:
+		d.SetTabSize(4)
+	case 4:
+		d.SetTabSize(8)
+	default:
+		d.SetTabSize(2)
+	}
+}
+
+// ToggleWrap flips soft line wrapping for this tab.
+func (d *Doc) ToggleWrap(s appearance.Settings) {
+	if d == nil {
+		return
+	}
+	next := !d.EffectiveWrap(s)
+	d.wrapOverride = &next
+}
+
+// SetLanguage updates the buffer's syntax highlighting language (nil for Plain Text).
+func (d *Doc) SetLanguage(lang *editor.Language) {
+	if d == nil || d.Ed == nil {
+		return
+	}
+	d.Ed.Buffer.SetLanguage(lang)
+}
+
+// StatusControls draws interactive status bar controls for cursor, tab size,
+// word wrap, and language mode.
+func (d *Doc) StatusControls(c *ui.Context, id int, s appearance.Settings) {
+	if d == nil || d.Ed == nil {
+		return
+	}
+	d.Cursor(c)
+	t := c.Theme()
+	tabBtn := ui.Row(c).Key(fmt.Sprintf("status-tab-%d", id)).Padding(2, 6).Radius(4).Cursor(ui.CursorPointer)
+	if tabBtn.Hovered() {
+		tabBtn.Background(t.SurfaceHover)
+	}
+	tabBtn.Children(func() {
+		ui.Text(c, fmt.Sprintf("Spaces: %d", d.EffectiveTabSize(s))).FontSize(12).TextColor(t.TextMuted)
+	})
+	if tabBtn.Clicked() {
+		d.CycleTabSize(s)
+	}
+	tabBtn.ContextMenu(func(menu *ui.Menu) {
+		for _, n := range []int{2, 4, 8} {
+			if menu.Item(fmt.Sprintf("Spaces: %d", n)).Chosen() {
+				d.SetTabSize(n)
+			}
+		}
+		menu.Separator()
+		if menu.Item(fmt.Sprintf("Use default (%d)", s.EffectiveTabSize())).Chosen() {
+			d.SetTabSize(0)
+		}
+	})
+
+	wrapLabel := "Wrap: Off"
+	if d.EffectiveWrap(s) {
+		wrapLabel = "Wrap: On"
+	}
+	wrapBtn := ui.Row(c).Key(fmt.Sprintf("status-wrap-%d", id)).Padding(2, 6).Radius(4).Cursor(ui.CursorPointer)
+	if wrapBtn.Hovered() {
+		wrapBtn.Background(t.SurfaceHover)
+	}
+	wrapBtn.Children(func() {
+		ui.Text(c, wrapLabel).FontSize(12).TextColor(t.TextMuted)
+	})
+	if wrapBtn.Clicked() {
+		d.ToggleWrap(s)
+	}
+
+	curLang := "Plain Text"
+	if l := d.Ed.Buffer.Language(); l != nil {
+		curLang = l.Name
+	}
+	langTrigger := ui.Row(c).Key(fmt.Sprintf("status-lang-%d", id)).Padding(2, 6).Radius(4).Cursor(ui.CursorPointer)
+	if langTrigger.Hovered() {
+		langTrigger.Background(t.SurfaceHover)
+	}
+	langTrigger.Children(func() {
+		ui.Text(c, curLang).FontSize(12).TextColor(t.TextMuted)
+	})
+	if langTrigger.Clicked() {
+		d.langOpen = !d.langOpen
+	}
+	popover.Popover(c.Key(fmt.Sprintf("status-lang-pop-%d", id)), langTrigger, &d.langOpen, popover.PopoverProps{
+		Label: "Language mode",
+		Side:  popover.PopoverTop,
+		Align: popover.PopoverEnd,
+		Panel: func(panel ui.Element) ui.Element { return panel.Width(180).Padding(4) },
+		Content: func() {
+			d.languagePicker(c, curLang)
+		},
+	})
+}
+
+func (d *Doc) languagePicker(c *ui.Context, curLang string) {
+	t := c.Theme()
+	langs := append([]*editor.Language(nil), editor.Languages()...)
+	sort.Slice(langs, func(i, j int) bool { return langs[i].Name < langs[j].Name })
+	ui.List(c, nil, len(langs)+1, func(i int) {
+		name := "Plain Text"
+		var lang *editor.Language
+		if i > 0 {
+			lang = langs[i-1]
+			name = lang.Name
+		}
+		active := name == curLang
+		item := ui.Row(c).Key("lang:"+name).FillWidth().Padding(5, 8).Radius(5).Cursor(ui.CursorPointer)
+		if active {
+			item.Background(t.Surface)
+		} else if item.Hovered() {
+			item.Background(t.SurfaceHover)
+		}
+		item.Children(func() {
+			color := t.Text
+			if active {
+				color = t.Accent
+			}
+			ui.Text(c, name).FontSize(12).TextColor(color)
+		})
+		if item.Clicked() {
+			d.SetLanguage(lang)
+			d.langOpen = false
+		}
+	}).FillWidth().Height(240)
 }
 
 // setText puts the file's text in the tab, keeping the first visible line

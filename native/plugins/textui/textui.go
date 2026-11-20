@@ -107,8 +107,7 @@ func RegisterWithSave(ctx context.Context, fs fsplugin.FS, tt *tabtypes.Registry
 		},
 		Status: func(c *ui.Context, p tabtypes.Props) {
 			d := doc(p.Info.ID)
-			d.Cursor(c)
-			d.Language(c)
+			d.StatusControls(c, p.Info.ID, app.Settings())
 		},
 		Closed: func(id int) {
 			l.Close(docs[id])

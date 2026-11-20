@@ -58,6 +58,7 @@ type Settings struct {
 	ItalicComments bool
 	ShowLineNums   bool
 	ShowGuides     bool
+	WordWrap       bool
 	ShowInline     bool
 	ShowFileIcons  bool
 	Radius         float32
@@ -150,6 +151,7 @@ func load(set *settings.Settings) Settings {
 		"italicComments":      &s.ItalicComments,
 		"showLineNumbers":     &s.ShowLineNums,
 		"showIndentGuides":    &s.ShowGuides,
+		"wordWrap":            &s.WordWrap,
 		"showInlineTitle":     &s.ShowInline,
 		"showFileIcons":       &s.ShowFileIcons,
 		"radius":              &s.Radius,
