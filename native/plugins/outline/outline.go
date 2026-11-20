@@ -1,12 +1,6 @@
 // Package outline is the outline UI plugin: the right dock's Outline
-// panel, a port of attention's OutlineView (apps/web/builtin/OutlineView.ts)
-// over the index service's headings.
-//
-// A markdown tab in its reading view gets ACard's table of contents over
-// the headings the view laid out, reading along with its scroll.
-//
-// Left out: code-file symbols (OutlineView.renderForCodeView); the reader
-// has no CodeFileView.
+// panel, showing Markdown headings from the index (or reading-view tocprogress)
+// and lightweight code symbols (Go, Rust, Python, TS/JS) for code files.
 package outline
 
 import (
@@ -15,12 +9,14 @@ import (
 	"strconv"
 
 	"github.com/arcships/rutis/go/rutis"
+	"github.com/cunninghamcard-bit/acard-ui/components/emptystate"
 	"github.com/cunninghamcard-bit/acard-ui/components/tocprogress"
 	"github.com/cunninghamcard-bit/acard-ui/icon"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/cunninghamcard-bit/attention/native/plugins/actions"
 	"github.com/cunninghamcard-bit/attention/native/plugins/appearance"
+	fsplugin "github.com/cunninghamcard-bit/attention/native/plugins/fs"
 	indexplugin "github.com/cunninghamcard-bit/attention/native/plugins/index"
 	"github.com/cunninghamcard-bit/attention/native/plugins/layout"
 	"github.com/cunninghamcard-bit/attention/native/plugins/markdownui"
@@ -40,7 +36,7 @@ const (
 // Plugin registers the Outline panel while loaded.
 var Plugin = rutis.Define(rutis.Plugin[struct{}]{
 	Name:     ID,
-	Inject:   []string{"shell", "slots", "layout", "workspace", "index", "actions"},
+	Inject:   []string{"shell", "slots", "layout", "workspace", "fs", "index", "actions"},
 	Optional: []string{markdownui.Service},
 	Apply: func(rctx *rutis.Ctx, _ struct{}) error {
 		var (
@@ -48,6 +44,7 @@ var Plugin = rutis.Define(rutis.Plugin[struct{}]{
 			sl  *slots.Registry
 			lyt *layout.Layout
 			ws  *workspace.Workspace
+			fs  fsplugin.FS
 			idx indexplugin.Index
 			act *actions.Service
 		)
@@ -63,6 +60,9 @@ var Plugin = rutis.Define(rutis.Plugin[struct{}]{
 		if err := rctx.Use("workspace", &ws); err != nil {
 			return err
 		}
+		if err := rctx.Use("fs", &fs); err != nil {
+			return err
+		}
 		if err := rctx.Use("index", &idx); err != nil {
 			return err
 		}
@@ -70,7 +70,7 @@ var Plugin = rutis.Define(rutis.Plugin[struct{}]{
 			return err
 		}
 		ctx, cancel := context.WithCancel(context.Background())
-		p := &Pane{ctx: ctx, post: sh.Update, ws: ws, idx: idx, reading: func(id int) (markdownui.Reading, bool) {
+		p := &Pane{ctx: ctx, post: sh.Update, ws: ws, fs: fs, idx: idx, reading: func(id int) (markdownui.Reading, bool) {
 			var v *markdownui.Viewer
 			if ok, _ := rctx.Get(markdownui.Service, &v); !ok || v == nil {
 				return markdownui.Reading{}, false
@@ -111,24 +111,27 @@ type Pane struct {
 	ctx  context.Context
 	post func(func())
 	ws   tabs
+	fs   fsplugin.FS
 	idx  indexplugin.Index
 	// reading is tab id's markdown reading view, false for none.
 	reading func(id int) (markdownui.Reading, bool)
 	// borders draws the table of contents' track.
 	borders appearance.Borders
 
-	tab      int    // the active tab last seen
-	want     string // the active path last seen
-	path     string // the path the headings are for
-	version  int
-	seq      int
-	cancel   context.CancelFunc
-	loading  bool
-	err      string
-	headings []indexplugin.Heading
+	tab        int    // the active tab last seen
+	want       string // the active path last seen
+	path       string // the path the headings are for
+	version    int
+	fetchedVer int
+	seq        int
+	cancel     context.CancelFunc
+	loading    bool
+	err        string
+	headings   []indexplugin.Heading
 }
 
-// sync starts a fetch when the active path moved. Called from View.
+// sync starts a fetch when the active path moved (or when a code file's
+// Version bumped after an edit). Called from View.
 func (p *Pane) sync() {
 	path := ""
 	p.tab, p.version = 0, 0
@@ -137,15 +140,16 @@ func (p *Pane) sync() {
 			path, p.tab, p.version = info.Path, info.ID, info.Version
 		}
 	}
-	if path == p.want {
+	if path == p.want && (!isCodeFile(path) || p.version == p.fetchedVer) {
 		return
 	}
 	p.want = path
+	p.fetchedVer = p.version
 	p.fetch()
 }
 
 // fetch is Search.start: a newer seq drops a stale result. An empty path
-// clears at once; the index is never called from View.
+// clears at once; the index/fs are never called from View.
 func (p *Pane) fetch() {
 	if p.cancel != nil {
 		p.cancel()
@@ -162,7 +166,19 @@ func (p *Pane) fetch() {
 	p.cancel = cancel
 	p.loading = true
 	go func() {
-		hs, err := p.idx.Headings(ctx, path)
+		var (
+			hs  []indexplugin.Heading
+			err error
+		)
+		if isCodeFile(path) && p.fs.Read != nil {
+			var f fsplugin.File
+			f, err = p.fs.Read(ctx, path, codeMaxBytes)
+			if err == nil && !f.Binary && !f.TooLarge {
+				hs = extractCodeSymbols(path, f.Text)
+			}
+		} else if p.idx.Headings != nil {
+			hs, err = p.idx.Headings(ctx, path)
+		}
 		p.post(func() {
 			if seq != p.seq {
 				return
@@ -185,12 +201,21 @@ func (p *Pane) view(c *ui.Context, _ slots.PanelProps) {
 	t := c.Theme()
 	ui.Column(c).Fill().Children(func() {
 		if p.want == "" {
-			ui.Text(c, "No active file").TextColor(t.TextMuted).Padding(12)
+			ui.Box(c).Padding(20, 12).Children(func() {
+				emptystate.EmptyState(c.Key("outline:none"), emptystate.EmptyStateProps{
+					Title:       "No active file",
+					Description: "Open a document or source file to view its outline.",
+					IconKey:     "list",
+					Icon:        func() ui.Element { return ui.Icon(c, icon.List.SVG()).Size(20, 20) },
+				})
+			})
 			return
 		}
-		if r, ok := p.reading(p.tab); ok {
-			p.toc(c, r)
-			return
+		if p.reading != nil {
+			if r, ok := p.reading(p.tab); ok {
+				p.toc(c, r)
+				return
+			}
 		}
 		if p.err != "" {
 			ui.Text(c, p.err).FontSize(12).TextColor(t.Danger).Padding(4, 12)
@@ -201,7 +226,18 @@ func (p *Pane) view(c *ui.Context, _ slots.PanelProps) {
 			return
 		}
 		if len(p.headings) == 0 {
-			ui.Text(c, "No headings found").TextColor(t.TextMuted).Padding(12)
+			title := "No headings found"
+			if isCodeFile(p.path) {
+				title = "No symbols found"
+			}
+			ui.Box(c).Padding(20, 12).Children(func() {
+				emptystate.EmptyState(c.Key("outline:empty"), emptystate.EmptyStateProps{
+					Title:       title,
+					Description: "Functions, types, and headings appear here.",
+					IconKey:     "list-empty",
+					Icon:        func() ui.Element { return ui.Icon(c, icon.List.SVG()).Size(20, 20) },
+				})
+			})
 			return
 		}
 		hs := p.headings
