@@ -2,6 +2,9 @@ package filetree
 
 import (
 	"context"
+	"fmt"
+	"os"
+	"slices"
 	"testing"
 	"time"
 
@@ -189,6 +192,116 @@ func TestDuplicateAndTrashEntriesEmitNotices(t *testing.T) {
 	}
 	if tr.notify.Count() != 2 {
 		t.Fatalf("notice count = %d, want 2", tr.notify.Count())
+	}
+}
+
+// The inline editor stands in its own row: a new entry's row goes first in
+// the directory it is made in, at the depth of that directory's rows.
+func TestNewFileFromTheRowEditor(t *testing.T) {
+	tr, p := testTree(t, listingsAB())
+	var wrote string
+	tr.fs.Write = func(_ context.Context, path string, _ []byte) error { wrote = path; return nil }
+	tr.fs.Stat = func(context.Context, string) (fsplugin.Entry, error) { return fsplugin.Entry{}, os.ErrNotExist }
+	tr.setMounts(mountA())
+	p.next(t) // /a listed
+
+	tr.startEdit(editNewFile, "/a", "")
+	if tr.edit == nil || tr.edit.kind != editNewFile || tr.edit.dir != "/a" {
+		t.Fatalf("editor = %+v", tr.edit)
+	}
+	rows := tr.treeRows()
+	if len(rows) != 5 || rows[0].mount == nil || rows[1].edit == nil || rows[1].depth != 1 {
+		t.Fatalf("the editor's row is not first inside the mount: %+v", rows)
+	}
+
+	tr.edit.name = " note.md "
+	tr.commitEdit(tr.edit)
+	p.next(t) // the create's post: list the directory again, open the file
+	if wrote != "/a/note.md" {
+		t.Fatalf("wrote %q, want /a/note.md", wrote)
+	}
+	if tr.edit != nil {
+		t.Fatal("the editor is still open after a commit")
+	}
+	if rows := tr.treeRows(); len(rows) != 4 {
+		t.Fatalf("the editor's row stayed: %+v", rows)
+	}
+}
+
+func TestNewFolderFromTheRowEditor(t *testing.T) {
+	tr, p := testTree(t, listingsAB())
+	var made string
+	tr.fs.Mkdir = func(_ context.Context, path string) error { made = path; return nil }
+	tr.fs.Write = func(context.Context, string, []byte) error {
+		t.Fatal("a folder is not written as a file")
+		return nil
+	}
+	tr.fs.Stat = func(context.Context, string) (fsplugin.Entry, error) { return fsplugin.Entry{}, os.ErrNotExist }
+	tr.setMounts(mountA())
+	p.next(t) // /a listed
+
+	tr.startEdit(editNewFolder, "/a/b", "")
+	p.next(t) // the directory opens: it is listed
+	tr.edit.name = "deep"
+	tr.commitEdit(tr.edit)
+	p.next(t) // the create's post
+	if made != "/a/b/deep" {
+		t.Fatalf("made %q, want /a/b/deep", made)
+	}
+}
+
+func TestRenameFromTheRowEditor(t *testing.T) {
+	tr, p := testTree(t, listingsAB())
+	var from, to string
+	tr.project.MovePath = func(_ context.Context, src, dst string) error { from, to = src, dst; return nil }
+	tr.setMounts(mountA())
+	p.next(t) // /a listed
+
+	tr.startEdit(editRename, "/a", "/a/f.md")
+	if tr.edit == nil || tr.edit.name != "f.md" {
+		t.Fatalf("the draft is the name it renames: %+v", tr.edit)
+	}
+	rows := tr.treeRows()
+	at := slices.IndexFunc(rows, func(r treeRow) bool { return r.edit != nil })
+	if at < 0 || rows[at].entry.Path != "/a/f.md" || rows[at].depth != 1 {
+		t.Fatalf("the editor does not stand in the renamed row: %+v", rows)
+	}
+
+	tr.edit.name = "g.md"
+	tr.commitEdit(tr.edit)
+	p.next(t) // the rename's post
+	if from != "/a/f.md" || to != "/a/g.md" {
+		t.Fatalf("MovePath(%q, %q), want /a/f.md → /a/g.md", from, to)
+	}
+}
+
+// A rename onto a name the directory holds is refused by the project service,
+// whose error is shown as a notice (project.ErrTargetExists).
+func TestRenameCollisionShowsANotice(t *testing.T) {
+	tr, p := testTree(t, listingsAB())
+	notified := make(chan struct{}, 4)
+	tr.notify = notice.New(func(fn func()) { fn(); notified <- struct{}{} })
+	var to string
+	tr.project.MovePath = func(_ context.Context, _, dst string) error {
+		to = dst
+		return fmt.Errorf("%w: %s", projectplugin.ErrTargetExists, dst)
+	}
+	tr.setMounts(mountA())
+	p.next(t) // /a listed
+
+	tr.startEdit(editRename, "/a", "/a/f.md")
+	tr.edit.name = "b" // the directory's own subdirectory
+	tr.commitEdit(tr.edit)
+	select {
+	case <-notified:
+	case <-time.After(5 * time.Second):
+		t.Fatal("a refused rename drew no notice")
+	}
+	if to != "/a/b" {
+		t.Fatalf("MovePath got %q, want /a/b", to)
+	}
+	if tr.notify.Count() != 1 {
+		t.Fatalf("notice count = %d, want 1", tr.notify.Count())
 	}
 }
 

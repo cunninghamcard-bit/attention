@@ -22,6 +22,7 @@ import (
 	"github.com/cunninghamcard-bit/acard-ui/components/skeleton"
 	"github.com/cunninghamcard-bit/acard-ui/components/tooltip"
 	"github.com/cunninghamcard-bit/acard-ui/icon"
+	"github.com/cunninghamcard-bit/acard-ui/tokens"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
@@ -39,11 +40,19 @@ import (
 	auiicon "github.com/cunninghamcard-bit/attention/native/ui/icon"
 )
 
+// editKind is what the tree's inline editor is for.
+type editKind int
+
 const (
 	// PanelID is the Files panel's slot id.
 	PanelID = "file-explorer"
 	// treeRowHeight is a file tree row's compact height.
 	treeRowHeight float32 = 26
+
+	// The inline editor: a new file or folder, or a rename.
+	editNewFile editKind = iota
+	editNewFolder
+	editRename
 )
 
 // Plugin registers the Files panel while loaded.
@@ -185,6 +194,9 @@ type Tree struct {
 	// as a mount or in a listing. Restore may run before mounts arrive;
 	// we do not stat.
 	pendingExpanded map[string]bool
+	// edit is the inline editor open in a row: a new file or folder, or a
+	// rename (FileExplorerView's inline input), nil for none.
+	edit *treeEdit
 }
 
 func newTree(ctx context.Context, fs fsplugin.FS, post func(func())) *Tree {
@@ -450,7 +462,7 @@ func (tr *Tree) treeRows() []treeRow {
 	if tr.otherDir != "" && !tr.browsingPinned {
 		walk(tr.otherDir, 0)
 		tr.rowsDirty = false
-		return tr.rows
+		return tr.editRowInto(tr.rows)
 	}
 	for i := range tr.mounts {
 		m := &tr.mounts[i]
@@ -463,7 +475,42 @@ func (tr *Tree) treeRows() []treeRow {
 		}
 	}
 	tr.rowsDirty = false
-	return tr.rows
+	return tr.editRowInto(tr.rows)
+}
+
+// editRowInto places the inline editor in rows: a rename takes its own row's
+// place, and a new entry goes first in its directory, at the depth of that
+// directory's other rows.
+func (tr *Tree) editRowInto(rows []treeRow) []treeRow {
+	e := tr.edit
+	if e == nil {
+		return rows
+	}
+	if e.kind == editRename {
+		if i := slices.IndexFunc(rows, func(r treeRow) bool { return r.entry.Path == e.path }); i >= 0 {
+			rows[i].edit = e
+		}
+		return rows
+	}
+	at, depth := -1, 0
+	for i, r := range rows {
+		if r.entry.Dir && r.entry.Path == e.dir {
+			at, depth = i+1, r.depth+1
+			continue
+		}
+		if isUnder(r.entry.Path, e.dir) && (at < 0 || i < at) {
+			at, depth = i, r.depth
+		}
+	}
+	if at < 0 {
+		// The directory has no row: the editor goes last, where it is shown
+		// even if it is not where the entry will land.
+		at, depth = len(rows), 0
+	}
+	row := treeRow{depth: depth, entry: fsplugin.Entry{Path: filepath.Join(e.dir, e.name), Dir: e.kind == editNewFolder}, edit: e}
+	out := make([]treeRow, 0, len(rows)+1)
+	out = append(append(append(out, rows[:at]...), row), rows[at:]...)
+	return out
 }
 
 func (tr *Tree) view(c *ui.Context) {
@@ -501,6 +548,10 @@ func (tr *Tree) view(c *ui.Context) {
 		app := tr.app.Settings()
 		ui.List(c, nil, len(rows), func(i int) {
 			r := rows[i]
+			if r.edit != nil {
+				tr.editRow(c, r)
+				return
+			}
 			e := r.entry
 			selected := !e.Dir && e.Path == current
 			row := aui.SideRow(c, aui.SideRowProps{Key: e.Path, Selected: selected, Depth: r.depth, Height: treeRowHeight, Guides: app.ShowGuides})
@@ -549,6 +600,167 @@ func (tr *Tree) view(c *ui.Context) {
 			})
 		}).Grow(1).FillWidth().Padding(4, 6)
 	})
+}
+
+// editRow draws the inline editor in the row it stands in: a new entry's own
+// row, or the row a rename turns into a field. It writes nothing itself:
+// Enter commits and Escape gives up, as attention's inline input does.
+//
+// Not Arc's inline edit: that one is a display the person presses to turn into
+// a field, at the title's size and rise, where a new entry has no name to show
+// and the tree's rows are a compact 26 DIPs.
+func (tr *Tree) editRow(c *ui.Context, r treeRow) {
+	tok := tokens.TokensOf(c)
+	e := r.edit
+	row := aui.SideRow(c, aui.SideRowProps{Key: "filetree:edit:" + e.key(), Depth: r.depth, Height: treeRowHeight})
+	row.Children(func() {
+		field := ui.TextInput(c, &e.name).Grow(1).MinWidth(0).Height(treeRowHeight-6).
+			FontSize(12).Padding(0, 6).Radius(tok.RadiusControl).
+			Border(1, tok.BorderStrong).Background(tok.Surface).TextColor(tok.Foreground).
+			PlaceholderColor(tok.TextMuted).Placeholder(e.placeholder())
+		field.FocusRing(false).AutoFocus()
+		switch {
+		case field.Submitted():
+			tr.commitEdit(e)
+		case c.Shortcut(0, ui.KeyEscape):
+			tr.cancelEdit()
+		}
+	})
+}
+
+// startEdit opens the inline editor: a new file or folder inside dir, or a
+// rename of path. A new entry's directory opens, so that its row has a place
+// to stand in.
+func (tr *Tree) startEdit(kind editKind, dir, path string) {
+	e := &treeEdit{kind: kind, dir: dir, path: path}
+	if kind == editRename {
+		e.name = filepath.Base(path)
+	}
+	tr.edit = e
+	if kind != editRename {
+		if d := tr.dir(dir); !d.expanded {
+			d.expanded = true
+			tr.loadDir(d)
+		}
+	}
+	tr.rowsDirty = true
+}
+
+// cancelEdit closes the editor and drops the draft.
+func (tr *Tree) cancelEdit() {
+	tr.edit = nil
+	tr.rowsDirty = true
+}
+
+// commitEdit takes the draft: a rename, a new file or folder, or nothing for
+// an empty name. The work itself runs on a goroutine, since a view makes no
+// disk call.
+func (tr *Tree) commitEdit(e *treeEdit) {
+	tr.edit = nil
+	tr.rowsDirty = true
+	name := strings.TrimSpace(e.name)
+	if name == "" {
+		return
+	}
+	if strings.ContainsAny(name, `/\`) {
+		tr.fail(editTitle(e.kind), "A name cannot contain “/” or “\\”.")
+		return
+	}
+	path := filepath.Join(e.dir, name)
+	if e.kind == editRename {
+		if path != e.path {
+			tr.renameEntry(e.path, path)
+		}
+		return
+	}
+	tr.createEntry(e.kind, path)
+}
+
+// createEntry writes the new file or folder off the main thread, then lists
+// its directory again, and shows a new file in the workspace.
+func (tr *Tree) createEntry(kind editKind, path string) {
+	dir, folder := filepath.Dir(path), kind == editNewFolder
+	go func() {
+		if tr.exists(path) {
+			tr.fail(editTitle(kind), "“"+filepath.Base(path)+"” already exists.")
+			return
+		}
+		var err error
+		switch {
+		case folder && tr.fs.Mkdir != nil:
+			err = tr.fs.Mkdir(tr.ctx, path)
+		case folder:
+			err = os.MkdirAll(path, 0o755)
+		case tr.fs.Write != nil:
+			err = tr.fs.Write(tr.ctx, path, nil)
+		default:
+			err = os.WriteFile(path, nil, 0o644)
+		}
+		if err != nil {
+			if tr.ctx.Err() == nil {
+				tr.fail(editTitle(kind), err.Error())
+			}
+			return
+		}
+		tr.post(func() {
+			if d := tr.dirs[dir]; d != nil && d.expanded {
+				tr.loadDir(d)
+			}
+			if !folder && tr.ws != nil {
+				tr.ws.Open(path, nil, false)
+			}
+		})
+	}()
+}
+
+// renameEntry renames through the project service, which refuses to overwrite
+// an existing path and emits the move, so that the workspace carries its open
+// tabs along (project.MovePath).
+func (tr *Tree) renameEntry(src, dst string) {
+	if tr.project.MovePath == nil {
+		return
+	}
+	go func() {
+		if err := tr.project.MovePath(tr.ctx, src, dst); err != nil {
+			if tr.ctx.Err() == nil {
+				tr.fail(editTitle(editRename), err.Error())
+			}
+			return
+		}
+		tr.post(func() {
+			// The directories under a renamed one are keyed by the paths they
+			// had: drop them, and list the parent again for the new name.
+			tr.forget(src)
+			if d := tr.dirs[filepath.Dir(dst)]; d != nil && d.expanded {
+				tr.loadDir(d)
+			}
+		})
+	}()
+}
+
+// exists reports whether path is taken, through the fs service.
+func (tr *Tree) exists(path string) bool {
+	if tr.fs.Stat != nil {
+		_, err := tr.fs.Stat(tr.ctx, path)
+		return err == nil
+	}
+	_, err := os.Lstat(path)
+	return err == nil
+}
+
+// openTerminal opens the terminal plugin's tab in dir, or says it is not
+// loaded: the terminal is an optional bundle.
+func (tr *Tree) openTerminal(dir string) {
+	cmd := tr.act.Lookup("terminal:open")
+	if cmd == nil {
+		tr.warn("Terminal", "The terminal plugin is not loaded.")
+		return
+	}
+	go func() {
+		if _, err := cmd.Run(tr.ctx, actions.Args{Params: map[string]string{"path": dir}}); err != nil && tr.ctx.Err() == nil {
+			tr.fail("Terminal", err.Error())
+		}
+	}()
 }
 
 // folders is the Files and links tab (FilesSettingTab), which holds only
@@ -882,6 +1094,8 @@ func (tr *Tree) entryMenu(menu *ui.Menu, r treeRow) {
 	if tr.ws != nil {
 		display = tr.ws.Display(e.Path)
 	}
+	tr.editItems(menu, r)
+	menu.Separator()
 	if r.mount != nil {
 		m := *r.mount
 		tr.colorMenu(menu, m)
@@ -925,6 +1139,34 @@ func (tr *Tree) entryMenu(menu *ui.Menu, r treeRow) {
 		menu.Separator()
 		if menu.Item("Move to Trash").Chosen() {
 			tr.trashEntry(e.Path)
+		}
+	}
+}
+
+// editItems is the row menu's writing actions (FileExplorerView's file menu):
+// New file and New folder in the row's own directory, or beside the file, and
+// Rename of a file or a directory under a mount. A mount's root is not
+// renamed: the mount would point at a directory that is no longer there.
+func (tr *Tree) editItems(menu *ui.Menu, r treeRow) {
+	e := r.entry
+	dir := e.Path
+	if !e.Dir {
+		dir = filepath.Dir(e.Path)
+	}
+	if menu.Item("New file").Chosen() {
+		tr.startEdit(editNewFile, dir, "")
+	}
+	if menu.Item("New folder").Chosen() {
+		tr.startEdit(editNewFolder, dir, "")
+	}
+	if !e.Dir || r.mount == nil {
+		if menu.Item("Rename").Chosen() {
+			tr.startEdit(editRename, dir, e.Path)
+		}
+	}
+	if e.Dir {
+		if menu.Item("Open in terminal").Chosen() {
+			tr.openTerminal(e.Path)
 		}
 	}
 }
@@ -1061,6 +1303,45 @@ type treeRow struct {
 	depth int
 	entry fsplugin.Entry
 	mount *projectplugin.Mount // set on a mount's root row
+	edit  *treeEdit            // set on the row an inline editor stands in
+}
+
+// treeEdit is the tree's inline editor: a new file or folder inside dir, or
+// a rename of the entry at path, drawn in the row it belongs to.
+type treeEdit struct {
+	kind editKind
+	dir  string // the directory a new entry goes into, or a rename's parent
+	path string // the entry a rename renames
+	name string // the draft, as typed
+}
+
+// key identifies the editor's row across frames: the entry it renames, or the
+// directory a new entry goes into.
+func (e *treeEdit) key() string {
+	if e.kind == editRename {
+		return e.path
+	}
+	return e.dir
+}
+
+// placeholder is the field's copy while it is empty.
+func (e *treeEdit) placeholder() string {
+	if e.kind == editNewFolder {
+		return "Folder name"
+	}
+	return "File name"
+}
+
+// editTitle is the notice title of an inline edit that failed.
+func editTitle(kind editKind) string {
+	switch kind {
+	case editRename:
+		return "Rename failed"
+	case editNewFolder:
+		return "New folder failed"
+	default:
+		return "New file failed"
+	}
 }
 
 func isUnder(path, dir string) bool {
