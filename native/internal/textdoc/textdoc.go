@@ -246,7 +246,8 @@ func (d *Doc) View(c *ui.Context, id int, th *editor.Theme, s appearance.Setting
 		d.Ed.LineNumbers = editor.LineNumbersOff
 	}
 	d.Ed.NoIndentGuides = !s.ShowGuides
-	editor.View(c, d.Ed).Key(fmt.Sprintf("ed-%d", id)).Grow(1).Fill()
+	c.Key(fmt.Sprintf("ed-%d", id))
+	editor.View(c, d.Ed).Grow(1).Fill()
 }
 
 // Selection is the selected text and its lines, false with nothing

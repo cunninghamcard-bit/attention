@@ -7,7 +7,7 @@ require (
 	github.com/JohannesKaufmann/html-to-markdown/v2 v2.5.2
 	github.com/arcships/rutis/go/rutis v0.19.4-0.20261102025122-f581e25d5f6d
 	github.com/cunninghamcard-bit/acard-ui v0.0.0-20261110152323-de4c8c6ba201
-	github.com/egoist/mygo v0.7.5-0.20261104191142-c9438876cbd1
+	github.com/egoist/mygo v0.11.2-0.20261202055630-6d3efa2f8882
 	github.com/fsnotify/fsnotify v1.9.0
 	golang.org/x/image v0.47.0
 	golang.org/x/net v0.59.0
@@ -24,3 +24,5 @@ require (
 	golang.org/x/sys v0.49.0 // indirect
 	golang.org/x/text v0.43.0 // indirect
 )
+
+replace github.com/cunninghamcard-bit/acard-ui => ../../acard-ui
