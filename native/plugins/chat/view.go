@@ -11,6 +11,7 @@ import (
 	"github.com/cunninghamcard-bit/acard-ui/components/button"
 	"github.com/cunninghamcard-bit/acard-ui/components/input"
 	"github.com/cunninghamcard-bit/acard-ui/icon"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 
@@ -27,12 +28,13 @@ const (
 )
 
 // body is a Chat tab: the messages, the reply streaming in, and the field.
-func (ch *Chat) body(c *ui.Context, p tabtypes.Props) {
+func (ch *Chat) body(p tabtypes.Props) {
 	t := ch.thread(strings.TrimPrefix(p.Info.Address, AddressPrefix))
-	th := c.Theme()
+
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if t == nil {
-		ui.Column(c).Grow(1).Fill().Center().Children(func() {
-			ui.Text(c, "This thread no longer exists.").TextColor(th.TextMuted)
+		ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+			ui.Text("This thread no longer exists.").Style(style.TextColor(style.Palette.TextMuted))
 		})
 		return
 	}
@@ -43,34 +45,35 @@ func (ch *Chat) body(c *ui.Context, p tabtypes.Props) {
 	if title := ch.title(p.Info.Address); title != p.Info.Title && p.SetTitle != nil {
 		p.SetTitle(title)
 	}
-	ui.Column(c).Grow(1).Fill().Background(th.Background).Children(func() {
+	ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.Height(style.Fill), style.Background(style.Palette.Background)).Children(func() {
 		if l.scroll.Y >= l.scroll.MaxY {
 			l.scroll.Y = math.MaxFloat32
 		}
-		ui.Scroll(c).Key(fmt.Sprintf("chat-%d", p.Info.ID)).TrackScroll(&l.scroll).Grow(1).FillWidth().Children(func() {
-			ui.Column(c).FillWidth().AlignItems(ui.Center).Padding(24, 24, 16, 24).Children(func() {
-				ui.Column(c).FillWidth().MaxWidth(columnWidth).Gap(18).Selectable().Children(func() {
-					ch.messages(c, l)
+		ui.ScrollView().Key(fmt.Sprintf("chat-%d", p.Info.ID)).TrackScroll(&l.scroll).Style(style.Grow(1), style.Width(style.Fill)).Children(func() {
+			ui.Column().Style(style.Width(style.Fill), style.Align(style.Center), style.Padding(24, 24, 16, 24)).Children(func() {
+				ui.Column().Style(style.Width(style.Fill), style.MaxWidth(columnWidth), style.Gap(18)).Selectable().Children(func() {
+					ch.messages(l)
 				})
 			})
 		})
-		ui.Column(c).FillWidth().AlignItems(ui.Center).Padding(0, 24, 18, 24).Children(func() {
-			ui.Column(c).FillWidth().MaxWidth(columnWidth).Children(func() { ch.composer(c, l) })
+		ui.Column().Style(style.Width(style.Fill), style.Align(style.Center), style.Padding(0, 24, 18, 24)).Children(func() {
+			ui.Column().Style(style.Width(style.Fill), style.MaxWidth(columnWidth)).Children(func() { ch.composer(l) })
 		})
 	})
 }
 
-func (ch *Chat) messages(c *ui.Context, l *live) {
-	th := c.Theme()
+func (ch *Chat) messages(l *live) {
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if len(l.messages) == 0 && l.sent == "" && !l.loading {
-		ui.Column(c).FillWidth().Gap(6).Padding(64, 0, 0, 0).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, icon.Sparkles.SVG()).Size(22, 22).TextColor(th.TextMuted)
-			ui.Text(c, "Ask dim about "+filepath.Base(l.thread.Cwd)).FontSize(15).TextColor(th.Text)
-			ui.Text(c, "Select text in a file and press "+shortcut()+" to quote it here.").FontSize(12).TextColor(th.TextMuted)
+		ui.Column().Style(style.Width(style.Fill), style.Gap(6), style.Padding(64, 0, 0, 0), style.Align(style.Center)).Children(func() {
+			ui.Icon(icon.Sparkles.SVG()).Size(22, 22).Style(style.TextColor(style.Palette.TextMuted))
+			ui.Text("Ask dim about "+filepath.Base(l.thread.Cwd)).Style(style.FontSize(15), style.TextColor(style.Palette.Text))
+			ui.Text("Select text in a file and press "+shortcut()+" to quote it here.").Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 		})
 	}
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if l.loading {
-		ui.Text(c, "Loading the thread…").FontSize(12).TextColor(th.TextMuted)
+		ui.Text("Loading the thread…").Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 	}
 	ms := l.messages
 	// A running turn's committed steps and its uncommitted output read as one reply.
@@ -78,26 +81,29 @@ func (ch *Chat) messages(c *ui.Context, l *live) {
 	for i, m := range ms {
 		switch {
 		case m.Role == dim.User:
-			userBubble(c, m.Text)
+			userBubble(m.Text)
 		case merge && i == len(ms)-1:
 			m.Text, m.Thinking = m.Text+l.stream.Text, m.Thinking+l.stream.Thinking
-			ch.reply(c, l, i, m, true)
+			ch.reply(l, i, m, true)
 		default:
-			ch.reply(c, l, i, m, false)
+			ch.reply(l, i, m, false)
 		}
 	}
 	if l.sent != "" {
-		userBubble(c, l.sent)
+		userBubble(l.sent)
 	}
 	if !merge && (l.running || l.sent != "" || l.stream.Text != "" || l.stream.Thinking != "") {
-		ch.reply(c, l, -1, l.stream, true)
+		ch.reply(l, -1, l.stream, true)
 	}
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if l.err != "" {
-		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, icon.TriangleAlert.SVG()).Size(14, 14).TextColor(aui.TokensOf(c).Error).Shrink(0)
-			ui.Text(c, l.err).FontSize(12).TextColor(aui.TokensOf(c).Error).Grow(1)
-			if l.thread.SessionID != "" && !l.loading && button.Button(c, button.ButtonProps{Variant: button.ButtonGhost, Size: button.ButtonSm,
-				LabelKey: "Retry", Children: func() { ui.Text(c, "Retry") }}).Clicked() {
+		ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
+			// TODO(mygo 1.0): .TextColor(aui.TokensOf().Error) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Icon(icon.TriangleAlert.SVG()).Size(14, 14).Style(style.TextColor(aui.TokensOf().Error), style.NoShrink(true))
+			// TODO(mygo 1.0): .TextColor(aui.TokensOf().Error) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(l.err).Style(style.FontSize(12), style.TextColor(aui.TokensOf().Error), style.Grow(1))
+			if l.thread.SessionID != "" && !l.loading && button.Button(button.ButtonProps{Variant: button.ButtonGhost, Size: button.ButtonSm,
+				LabelKey: "Retry", Children: func() { ui.Text("Retry") }}).Clicked() {
 				l.err, l.loaded = "", false
 			}
 		})
@@ -106,64 +112,68 @@ func (ch *Chat) messages(c *ui.Context, l *live) {
 
 // reply is the assistant's side of a turn: its thinking (folded), the
 // tools it used and its text as Markdown, streaming while live.
-func (ch *Chat) reply(c *ui.Context, l *live, i int, m dim.Message, live bool) {
+func (ch *Chat) reply(l *live, i int, m dim.Message, live bool) {
+	c := ui.Current()
 	th := c.Theme()
-	ui.Column(c).FillWidth().Gap(8).Children(func() {
+	ui.Column().Style(style.Width(style.Fill), style.Gap(8)).Children(func() {
 		if m.Thinking != "" {
 			open := l.open[i]
 			label := "Thought"
 			if live && m.Text == "" {
 				label = "Thinking…"
 			}
-			ui.Row(c).Key(fmt.Sprintf("think-%d", i)).Gap(4).AlignItems(ui.Center).Cursor(ui.CursorPointer).Unselectable().Children(func() {
+			ui.Row().Key(fmt.Sprintf("think-%d", i)).Style(style.Gap(4), style.Align(style.Center), style.Cursor(style.CursorPointer)).Unselectable().Children(func() {
 				glyph := icon.ChevronRight
 				if open {
 					glyph = icon.ChevronDown
 				}
-				ui.Icon(c, glyph.SVG()).Size(12, 12).TextColor(th.TextMuted)
-				ui.Text(c, label).FontSize(12).TextColor(th.TextMuted)
+				ui.Icon(glyph.SVG()).Size(12, 12).Style(style.TextColor(style.Palette.TextMuted))
+				ui.Text(label).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 			}).OnClick(func() { l.open[i] = !open })
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if open {
-				ui.Text(c, m.Thinking).FontSize(12).TextColor(th.TextMuted).Wrap().FillWidth()
+				ui.Text(m.Thinking).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.Width(style.Fill))
 			}
 		}
 		if len(m.Tools) > 0 {
-			ui.Text(c, "Used "+strings.Join(compact(m.Tools), ", ")).FontSize(12).TextColor(th.TextMuted)
+			ui.Text("Used "+strings.Join(compact(m.Tools), ", ")).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 		}
 		opts := markdown.Options{Theme: ch.app.Markdown(th.Dark), WrapCode: true}
 		switch {
 		case live && m.Text == "" && m.Thinking == "":
-			ui.Text(c, "…").TextColor(th.TextMuted)
+			ui.Text("…").Style(style.TextColor(style.Palette.TextMuted))
 		case live:
-			markdown.Stream(c, m.Text, &opts)
+			markdown.Stream(m.Text, &opts)
 		case m.Text != "":
-			markdown.View(c, m.Text, &opts)
+			markdown.View(m.Text, &opts)
 		}
 		if m.Failed {
-			ui.Text(c, "The turn failed.").FontSize(12).TextColor(aui.TokensOf(c).Error)
+			// TODO(mygo 1.0): .TextColor(aui.TokensOf().Error) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text("The turn failed.").Style(style.FontSize(12), style.TextColor(aui.TokensOf().Error))
 		}
 	})
 }
 
 // composer is the quote being asked about, the field and Send or Stop.
-func (ch *Chat) composer(c *ui.Context, l *live) {
-	th := c.Theme()
-	k := aui.TokensOf(c)
-	ui.Column(c).FillWidth().Gap(8).Children(func() {
+func (ch *Chat) composer(l *live) {
+	k := aui.TokensOf()
+	ui.Column().Style(style.Width(style.Fill), style.Gap(8)).Children(func() {
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if l.quote != "" {
-			ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Start).Padding(8, 10).Radius(10).Background(k.BgField).Children(func() {
-				ui.Text(c, clip(l.quote, maxQuote)).FontSize(12).TextColor(th.TextMuted).Wrap().Grow(1)
-				x := button.Button(c, button.ButtonProps{Label: "Remove the quote", Variant: button.ButtonGhost, Size: button.ButtonSm,
-					Children: func() { ui.Icon(c, icon.X.SVG()).Size(12, 12) }}).Size(24, 24).MinHeight(24).PaddingX(0).Shrink(0)
+			// TODO(mygo 1.0): .Background(k.BgField) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Start), style.Padding(8, 10), style.Radius(10), style.Background(k.BgField)).Children(func() {
+				ui.Text(clip(l.quote, maxQuote)).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.Grow(1))
+				x := button.Button(button.ButtonProps{Label: "Remove the quote", Variant: button.ButtonGhost, Size: button.ButtonSm,
+					Children: func() { ui.Icon(icon.X.SVG()).Size(12, 12) }}).Size(24, 24).MinHeight(24).PaddingX(0).Shrink(0)
 				if x.Clicked() {
 					l.quote = ""
 				}
 			})
 		}
-		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
 			var field ui.Element
-			ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-				field = input.Input(c, &l.draft, input.InputProps{Placeholder: "Ask about " + filepath.Base(l.thread.Cwd) + "…"}).
+			ui.Column().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
+				field = input.Input(&l.draft, input.InputProps{Placeholder: "Ask about " + filepath.Base(l.thread.Cwd) + "…"}).
 					Label("Ask dim")
 			})
 			if l.focus {
@@ -177,9 +187,9 @@ func (ch *Chat) composer(c *ui.Context, l *live) {
 			if l.running && !l.busy {
 				label, glyph, act = "Stop", icon.Square, func() { ch.stop(l) }
 			}
-			if labelled(c, button.ButtonSecondary, "", glyph, label).Clicked() {
+			labelled(button.ButtonSecondary, "", glyph, label).OnClick(func() {
 				act()
-			}
+			})
 		})
 	})
 }
@@ -206,18 +216,19 @@ func (ch *Chat) threadItems(query string) []slots.PaletteItem {
 	return out
 }
 
-func userBubble(c *ui.Context, text string) {
-	k := aui.TokensOf(c)
-	ui.Row(c).FillWidth().Justify(ui.End).Children(func() {
-		ui.Text(c, text).Wrap().MaxWidth(columnWidth*0.8).Padding(10, 14).Radius(14).
-			Background(k.BgField).TextColor(c.Theme().Text)
+func userBubble(text string) {
+	k := aui.TokensOf()
+	ui.Row().Style(style.Width(style.Fill), style.Justify(style.End)).Children(func() {
+		// TODO(mygo 1.0): .Background(k.BgField) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(text).Style(style.MaxWidth(columnWidth*0.8), style.Padding(10, 14), style.Radius(14), style.Background(k.BgField), style.TextColor(style.Palette.
+			Text))
 	})
 }
 
-func labelled(c *ui.Context, variant button.ButtonVariant, size button.ButtonSize, glyph icon.Icon, label string) ui.Element {
-	return button.Button(c, button.ButtonProps{Variant: variant, Size: size, LabelKey: label, Children: func() {
-		ui.Icon(c, glyph.SVG()).Size(14, 14)
-		ui.Text(c, label)
+func labelled(variant button.ButtonVariant, size button.ButtonSize, glyph icon.Icon, label string) ui.Element {
+	return button.Button(button.ButtonProps{Variant: variant, Size: size, LabelKey: label, Children: func() {
+		ui.Icon(glyph.SVG()).Size(14, 14)
+		ui.Text(label)
 	}})
 }
 

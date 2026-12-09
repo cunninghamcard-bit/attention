@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
@@ -193,9 +194,10 @@ func TestStatusControlsStayOnOneLine(t *testing.T) {
 	d.setText(fsplugin.File{Text: "print(1)\n"})
 	d.SetLanguage(editor.LanguageNamed("python"))
 	s := appearance.DefaultSettings()
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(ui.DarkTheme())
-		ui.Row(c).Width(120).Height(26).Shrink(0).Children(func() { d.StatusControls(c, 1, s) })
+		ui.Row().Style(style.Width(120), style.Height(26), style.NoShrink(true)).Children(func() { d.StatusControls(1, s) })
 	}, 240, 60)
 	tt.Frame()
 	line := float32(0)

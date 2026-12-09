@@ -12,7 +12,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/egoist/mygo/ui"
+	s "github.com/egoist/mygo/style"
 
 	aui "github.com/cunninghamcard-bit/attention/native/ui"
 )
@@ -34,15 +34,15 @@ var (
 type Theme struct {
 	Name   string
 	Dark   bool
-	base30 map[string]ui.Color
-	base16 [16]ui.Color
+	base30 map[string]s.Color
+	base16 [16]s.Color
 }
 
 // color is t's base_30 color key.
-func (t Theme) color(key string) ui.Color { return t.base30[key] }
+func (t Theme) color(key string) s.Color { return t.base30[key] }
 
 // pick is t's base_30 color light in a light theme, dark in a dark one.
-func (t Theme) pick(light, dark string) ui.Color {
+func (t Theme) pick(light, dark string) s.Color {
 	if t.Dark {
 		return t.base30[dark]
 	}
@@ -58,7 +58,7 @@ type themeJSON struct {
 
 func (tj themeJSON) theme(file string) (Theme, error) {
 	t := Theme{Name: cmp.Or(tj.Name, strings.TrimSuffix(file, filepath.Ext(file))), Dark: tj.Type == "dark",
-		base30: map[string]ui.Color{}}
+		base30: map[string]s.Color{}}
 	if tj.Type != "light" && tj.Type != "dark" {
 		return t, fmt.Errorf("type %q is neither light nor dark", tj.Type)
 	}

@@ -7,6 +7,7 @@ import (
 	"sync"
 
 	"github.com/cunninghamcard-bit/acard-ui/icon"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	auiicon "github.com/cunninghamcard-bit/attention/native/ui/icon"
@@ -299,12 +300,12 @@ func PierreSVG(name string) *ui.SVG {
 
 // PierreColor returns the semantic hue for a @pierre/trees icon token from
 // apps/web/ui/file-type-icon.css.
-func PierreColor(name string, dark bool) ui.Color {
-	pick := func(light, darkHex string) ui.Color {
+func PierreColor(name string, dark bool) s.Color {
+	pick := func(light, darkHex string) s.Color {
 		if dark {
-			return ui.Hex(darkHex)
+			return s.Hex(darkHex)
 		}
-		return ui.Hex(light)
+		return s.Hex(light)
 	}
 	switch pierreFileToken(filepath.Base(name)) {
 	case "astro", "database", "vite":

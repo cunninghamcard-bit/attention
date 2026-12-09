@@ -5,6 +5,7 @@ import (
 
 	"github.com/cunninghamcard-bit/acard-ui/icon"
 	"github.com/cunninghamcard-bit/acard-ui/tokens"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -13,9 +14,6 @@ const (
 	indentStep    float32 = 16
 )
 
-// SideRowProps is a tree or panel row the caller fills: Key keeps its
-// hover across rebuilds, Depth indents it one step per level, Height
-// overrides the 28 DIP compact row, and Guides draws a hairline per level.
 type SideRowProps struct {
 	Key      any
 	Selected bool
@@ -24,7 +22,6 @@ type SideRowProps struct {
 	Guides   bool
 }
 
-// SidebarItemProps is a navigation row: an icon and a label.
 type SidebarItemProps struct {
 	Key      any
 	Label    string
@@ -32,34 +29,42 @@ type SidebarItemProps struct {
 	Selected bool
 }
 
-// CommandRowProps is a command palette row; Trailing draws at its end,
-// as a hotkey hint.
 type CommandRowProps struct {
 	Key      any
 	Label    string
 	Detail   string
 	Icon     *ui.SVG
 	Selected bool
-	Trailing func(c *ui.Context)
+	Trailing func()
 	OnClick  func()
 }
 
-// SideRow draws a borderless pill row and leaves its contents to the
-// caller, who reads Clicked or attaches a menu after it returns.
-func SideRow(c *ui.Context, p SideRowProps) ui.Element {
-	tok := tokens.TokensOf(c)
+// SideRow draws a borderless pill row.
+func SideRow(p SideRowProps) ui.Element {
+	tok, k := tokens.TokensOf(), TokensOf()
 	depth := max(p.Depth, 0)
-	row := ui.Row(c).Key(p.Key).Height(cmp.Or(p.Height, sideRowHeight)+TokensOf(c).RowStep).AlignSelf(ui.Stretch).MinWidth(0).
-		Padding(0, 8, 0, 8+float32(depth)*indentStep).Gap(6).AlignItems(ui.Center).
-		Radius(tok.RadiusControl).Focusable().Role(ui.RoleButton).Checked(p.Selected).Cursor(ui.CursorPointer)
-	k := TokensOf(c)
-	fg, wash := tok.TextSecondary, ui.Color{}
-	switch {
-	case p.Selected:
-		fg, wash = tok.Foreground, k.TabRowSelected
+	attrs := []s.Attr{
+		s.Height(cmp.Or(p.Height, sideRowHeight) + k.RowStep),
+		s.AlignSelf(s.Stretch),
+		s.MinWidth(0),
+		s.Padding(0, 8, 0, 8+float32(depth)*indentStep),
+		s.Gap(6),
+		s.Align(s.Center),
+		s.Radius(tok.RadiusControl),
+		s.Cursor(s.CursorPointer),
+		s.FontSize(tok.TextSm),
+	}
+	if p.Selected {
+		attrs = append(attrs, s.TextColor(tok.Foreground), s.Background(k.TabRowSelected))
+	} else {
+		attrs = append(attrs,
+			s.TextColor(tok.TextSecondary),
+			s.Hover(s.TextColor(tok.Foreground), s.Background(k.TabRowHover)),
+		)
+	}
+	row := ui.Row().Key(p.Key).Style(attrs...).Focusable().Role(ui.RoleButton).Checked(p.Selected)
+	if p.Selected {
 		k.TabRowShadow.On(row)
-	case row.Hovered():
-		fg, wash = tok.Foreground, k.TabRowHover
 	}
 	if p.Guides && depth > 0 {
 		line := tok.BorderSubtle
@@ -69,85 +74,104 @@ func SideRow(c *ui.Context, p SideRowProps) ui.Element {
 			}
 		})
 	}
-	return row.Background(Face(c, row, "aui.siderow", wash)).TextColor(fg).FontSize(tok.TextSm)
+	return row
 }
 
-// Disclosure is the chevron of a row that expands: it points right, and
-// turns down while open. The element returned reports Clicked.
-func Disclosure(c *ui.Context, open bool, size float32) ui.Element {
+// Disclosure is the chevron of a row that expands.
+func Disclosure(open bool, size float32) ui.Element {
 	turn := float32(0)
 	if open {
 		turn = 90
 	}
-	chev := ui.Icon(c, icon.ChevronRight.SVG()).Size(size, size).TextColor(c.Theme().TextMuted).Shrink(0).
-		Cursor(ui.CursorPointer)
-	if !reduced(c) {
-		turn = chev.AnimateTo("aui.turn", turn, ui.Snappy)
-	}
-	return chev.Rotate(turn)
+	return ui.Icon(icon.ChevronRight.SVG()).Style(
+		s.Width(size),
+		s.Height(size),
+		s.TextColor(s.Palette.TextMuted),
+		s.NoShrink(true),
+		s.Cursor(s.CursorPointer),
+		s.Rotate(turn),
+	)
 }
 
-// SidebarItem draws a navigation row; the element returned reports
-// Clicked.
-func SidebarItem(c *ui.Context, p SidebarItemProps) ui.Element {
-	tok := tokens.TokensOf(c)
-	b := ui.ButtonBase(c).Label(p.Label).Checked(p.Selected).FillWidth().Height(tok.ControlHeightMd).PaddingX(10).Gap(8).
-		Radius(tok.RadiusControl).AlignItems(ui.Center).Justify(ui.Start).Cursor(ui.CursorPointer)
+// SidebarItem draws a navigation row.
+func SidebarItem(p SidebarItemProps) ui.Element {
+	tok, k := tokens.TokensOf(), TokensOf()
+	attrs := []s.Attr{
+		s.Width(s.Fill),
+		s.Height(tok.ControlHeightMd),
+		s.Padding(0, 10, 0, 10),
+		s.Gap(8),
+		s.Radius(tok.RadiusControl),
+		s.Align(s.Center),
+		s.Justify(s.Start),
+		s.Cursor(s.CursorPointer),
+	}
+	weight := s.Weight(400)
+	if p.Selected {
+		weight = 500
+		attrs = append(attrs, s.TextColor(tok.Foreground), s.Background(k.TabRowSelected))
+	} else {
+		attrs = append(attrs,
+			s.TextColor(tok.TextSecondary),
+			s.Hover(s.TextColor(tok.Foreground), s.Background(k.TabRowHover)),
+		)
+	}
+	b := ui.ButtonBase().Label(p.Label).Checked(p.Selected).Style(attrs...)
 	if p.Key != nil {
 		b.Key(p.Key)
 	}
-	k := TokensOf(c)
-	fg, wash, weight := tok.TextSecondary, ui.Color{}, 400
-	switch {
-	case p.Selected:
-		fg, wash, weight = tok.Foreground, k.TabRowSelected, 500
+	if p.Selected {
 		k.TabRowShadow.On(b)
-	case b.Hovered():
-		fg, wash = tok.Foreground, k.TabRowHover
 	}
-	b.Background(Face(c, b, "aui.nav", wash)).TextColor(fg)
 	b.Children(func() {
 		if p.Icon != nil {
-			ui.Icon(c, p.Icon).Size(iconSize, iconSize).Shrink(0)
+			ui.Icon(p.Icon).Style(s.Width(iconSize), s.Height(iconSize), s.NoShrink(true))
 		}
-		ui.Text(c, p.Label).FontSize(tok.TextSm).FontWeight(weight).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+		ui.Text(p.Label).Style(s.FontSize(tok.TextSm), s.FontWeight(weight), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0))
 	})
 	return b
 }
 
 // CommandRow draws a single-line palette row.
-func CommandRow(c *ui.Context, p CommandRowProps) ui.Element {
-	tok := tokens.TokensOf(c)
-	b := ui.ButtonBase(c).Key(p.Key).Label(p.Label).FillWidth().Height(tok.ControlHeightLg).PaddingX(10).
-		Radius(c.Theme().Radius).Gap(10).AlignItems(ui.Center).Cursor(ui.CursorPointer)
-	wash := ui.Color{}
-	switch {
-	case p.Selected:
-		wash = tok.AccentSubtle
-	case b.Hovered():
-		wash = tok.SurfaceMuted
+func CommandRow(p CommandRowProps) ui.Element {
+	c := ui.Current()
+	tok := tokens.TokensOf()
+	attrs := []s.Attr{
+		s.Width(s.Fill),
+		s.Height(tok.ControlHeightLg),
+		s.Padding(0, 10, 0, 10),
+		s.Radius(c.Theme().Radius),
+		s.Gap(10),
+		s.Align(s.Center),
+		s.Cursor(s.CursorPointer),
+		s.TextColor(tok.Foreground),
 	}
-	b.Background(Face(c, b, "aui.command", wash)).TextColor(tok.Foreground)
+	if p.Selected {
+		attrs = append(attrs, s.Background(tok.AccentSubtle))
+	} else {
+		attrs = append(attrs, s.Hover(s.Background(tok.SurfaceMuted)))
+	}
+	b := ui.ButtonBase().Key(p.Key).Label(p.Label).Style(attrs...)
+	if p.OnClick != nil {
+		b.OnClick(p.OnClick)
+	}
 	b.Children(func() {
 		if p.Icon != nil {
-			ui.Icon(c, p.Icon).Size(iconSize, iconSize).Shrink(0).TextColor(tok.TextSecondary)
+			ui.Icon(p.Icon).Style(s.Width(iconSize), s.Height(iconSize), s.NoShrink(true), s.TextColor(tok.TextSecondary))
 		}
-		ui.Text(c, p.Label).FontSize(tok.TextBase).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
+		ui.Text(p.Label).Style(s.FontSize(tok.TextBase), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0))
 		if p.Detail != "" {
-			ui.Text(c, p.Detail).FontSize(tok.TextXs).TextColor(tok.TextSecondary).SingleLine().Ellipsis("…").Shrink(2).MinWidth(0)
+			ui.Text(p.Detail).Style(s.FontSize(tok.TextXs), s.TextColor(tok.TextSecondary), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(2), s.MinWidth(0))
 		}
-		ui.Box(c).Grow(1)
+		ui.Box().Style(s.Grow(1))
 		if p.Trailing != nil {
-			ui.Row(c).Gap(6).AlignItems(ui.Center).Shrink(0).Children(func() { p.Trailing(c) })
+			ui.Row().Style(s.Gap(6), s.Align(s.Center), s.NoShrink(true)).Children(p.Trailing)
 		}
 	})
-	if p.OnClick != nil && b.Clicked() {
-		p.OnClick()
-	}
 	return b
 }
 
 // SectionLabel is a group caption: small, medium weight, muted.
-func SectionLabel(c *ui.Context, text string) ui.Element {
-	return ui.Text(c, text).FontSize(captionSize).FontWeight(500).TextColor(tokens.TokensOf(c).TextSecondary).SingleLine()
+func SectionLabel(text string) ui.Element {
+	return ui.Text(text).Style(s.FontSize(captionSize), s.FontWeight(500), s.TextColor(tokens.TokensOf().TextSecondary), s.SingleLine(true))
 }

@@ -8,6 +8,7 @@ import (
 	"github.com/cunninghamcard-bit/acard-ui/components/searchfield"
 	"github.com/cunninghamcard-bit/acard-ui/components/shortcutrecorder"
 	"github.com/cunninghamcard-bit/acard-ui/icon"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/cunninghamcard-bit/attention/native/plugins/actions"
@@ -35,26 +36,36 @@ func (s *Shortcuts) matching(query string) []actions.Command {
 	return out
 }
 
-func (s *Shortcuts) hotkeysTab(c *ui.Context) {
-	aui.SettingsSection(c, "Hotkeys", func() {
-		searchfield.SearchField(c.Key("hotkeys:search"), &s.filter, searchfield.SearchFieldProps{Placeholder: "Search commands..."}).Label("Search commands").FillWidth()
-		cmds := s.matching(s.filter)
-		if len(cmds) == 0 {
-			emptystate.EmptyState(c.Key("hotkeys:empty"), emptystate.EmptyStateProps{
-				Title:       "No matching commands",
-				Description: "Try another command name or clear the search.",
-				IconKey:     "search",
-				Icon:        func() ui.Element { return ui.Icon(c, icon.Search.SVG()).Size(20, 20) },
-			})
-			return
+func (s *Shortcuts) hotkeysTab() {
+	filterSig := ui.NewSignal(s.filter)
+	ui.Effect(func() {
+		if q := filterSig.Get(); q != s.filter {
+			s.filter = q
 		}
-		for _, cmd := range cmds {
-			aui.PreferenceRow(c, cmd.Title, cmd.ID, func() { s.commandHotkeys(c, cmd) })
-		}
+	})
+	aui.SettingsSection("Hotkeys", func() {
+		sf := searchfield.SearchField(filterSig, searchfield.SearchFieldProps{Placeholder: "Search commands..."})
+		sf.Key("hotkeys:search").Label("Search commands").Style(style.Width(style.Fill))
+		ui.Dynamic(func() {
+			cmds := s.matching(filterSig.Get())
+			if len(cmds) == 0 {
+				emptystate.EmptyState(emptystate.EmptyStateProps{
+					Title:       "No matching commands",
+					Description: "Try another command name or clear the search.",
+					IconKey:     "search",
+					Icon:        func() ui.Element { return ui.Icon(icon.Search.SVG()).Style(style.Width(20), style.Height(20)) },
+				}).Key("hotkeys:empty")
+				return
+			}
+			for _, cmd := range cmds {
+				c := cmd
+				aui.PreferenceRow(c.Title, c.ID, func() { s.commandHotkeys(c) })
+			}
+		})
 	})
 }
 
-func (s *Shortcuts) commandHotkeys(c *ui.Context, cmd actions.Command) {
+func (s *Shortcuts) commandHotkeys(cmd actions.Command) {
 	hs := s.Effective(cmd)
 	cur := ""
 	if len(hs) > 0 {
@@ -66,7 +77,7 @@ func (s *Shortcuts) commandHotkeys(c *ui.Context, cmd actions.Command) {
 		def = hotkeyToRecorder(defs[0])
 	}
 	resetTo := def
-	shortcutrecorder.ShortcutRecorder(c.Key("recorder:"+cmd.ID), &cur, shortcutrecorder.ShortcutRecorderProps{
+	shortcutrecorder.ShortcutRecorder(ui.NewSignal(cur), shortcutrecorder.ShortcutRecorderProps{
 		Label:        cmd.Title,
 		HideLabel:    true,
 		DefaultValue: def,
@@ -76,7 +87,7 @@ func (s *Shortcuts) commandHotkeys(c *ui.Context, cmd actions.Command) {
 		OnValueChange: func(next string, replaced *shortcutrecorder.ShortcutBinding) {
 			s.applyRecorded(cmd, def, next, replaced)
 		},
-	}).Width(260)
+	}).Key("recorder:" + cmd.ID).Style(style.Width(260))
 }
 
 func (s *Shortcuts) otherBindings(cmd actions.Command) []shortcutrecorder.ShortcutBinding {

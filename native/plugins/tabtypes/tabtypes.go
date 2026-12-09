@@ -77,10 +77,10 @@ type TabType struct {
 	CanOpen  func(address string) bool
 	Title    func(address string) string
 	Icon     *ui.SVG
-	Body     func(c *ui.Context, p Props)
-	Status   func(c *ui.Context, p Props)
-	Actions  func(c *ui.Context, p Props)
-	Header   func(c *ui.Context, p Props)
+	Body     func(p Props)
+	Status   func(p Props)
+	Actions  func(p Props)
+	Header   func(p Props)
 	Menu     func(tabID int) []MenuItem
 	Closed   func(tabID int)
 	Lines    func(tabID int) (cur, lines int, ok bool)

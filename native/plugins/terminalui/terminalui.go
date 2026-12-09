@@ -28,6 +28,7 @@ import (
 	"github.com/cunninghamcard-bit/acard-ui/components/input"
 	"github.com/cunninghamcard-bit/acard-ui/icon"
 	"github.com/egoist/mygo/plugins/terminal"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/cunninghamcard-bit/attention/native/internal/textdoc"
@@ -208,28 +209,30 @@ func (t *Terminals) get(id int) *session {
 
 // body is TerminalView: the terminal, or why there is none; once its
 // shell exited, a Restart.
-func (t *Terminals) body(c *ui.Context, p tabtypes.Props) {
+func (t *Terminals) body(p tabtypes.Props) {
 	id := p.Info.ID
 	s := t.get(id)
 	s.setTitle = p.SetTitle
-	th := c.Theme()
-	ui.Column(c).Grow(1).Fill().Children(func() {
+
+	ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if s.err != "" {
-			ui.Column(c).Grow(1).Fill().Center().Gap(8).Children(func() {
-				ui.Text(c, "Terminal unavailable").FontWeight(600)
-				ui.Text(c, s.err).FontSize(12).TextColor(th.TextMuted)
-				if button.Button(c, button.ButtonProps{Variant: button.ButtonSecondary, LabelKey: "Retry",
-					Children: func() { ui.Text(c, "Retry") }}).Clicked() {
+			ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Gap(8)).Children(func() {
+				ui.Text("Terminal unavailable").Style(style.FontWeight(600))
+				ui.Text(s.err).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+				if button.Button(button.ButtonProps{Variant: button.ButtonSecondary, LabelKey: "Retry",
+					Children: func() { ui.Text("Retry") }}).Clicked() {
 					t.start(id, s)
 				}
 			})
 			return
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if s.exited {
-			ui.Row(c).Padding(6, 12).Gap(8).AlignItems(ui.Center).Background(th.Surface).BorderWidth(0, 0, 1, 0).BorderColor(th.Border).Children(func() {
-				ui.Text(c, fmt.Sprintf("Shell exited with code %d.", s.code)).FontSize(12).Grow(1)
-				if button.Button(c, button.ButtonProps{Variant: button.ButtonSecondary, LabelKey: "Restart",
-					Children: func() { ui.Text(c, "Restart") }}).Clicked() {
+			ui.Row().Style(style.Padding(6, 12), style.Gap(8), style.Align(style.Center), style.Background(style.Palette.Surface), style.BorderColor(style.Palette.Border), style.BorderWidth(0, 0, 1, 0)).Children(func() {
+				ui.Textf("Shell exited with code %d.", s.code).Style(style.FontSize(12), style.Grow(1))
+				if button.Button(button.ButtonProps{Variant: button.ButtonSecondary, LabelKey: "Restart",
+					Children: func() { ui.Text("Restart") }}).Clicked() {
 					if s.term != nil {
 						_ = s.term.Close()
 						s.term = nil
@@ -239,14 +242,14 @@ func (t *Terminals) body(c *ui.Context, p tabtypes.Props) {
 			})
 		}
 		if s.term == nil {
-			textdoc.Centered(c, "Starting…")
+			textdoc.Centered("Starting…")
 			return
 		}
 		if gen := t.app.Generation(); s.themed != s.term || s.themeGen != gen {
 			s.term.SetTheme(t.app.Terminal(false), t.app.Terminal(true))
 			s.themed, s.themeGen = s.term, gen
 		}
-		view := terminal.View(c, s.term).Key(fmt.Sprintf("term-%d", id)).Grow(1).Fill()
+		view := terminal.View(s.term).Key(fmt.Sprintf("term-%d", id)).Grow(1).Fill()
 		if p.Info.Focused && !s.exited {
 			view.AutoFocus()
 		}
@@ -288,31 +291,31 @@ func (t *Terminals) font() terminal.Font {
 }
 
 // settingTab is TerminalSettingTab: the shell, the font.
-func (t *Terminals) settingTab(c *ui.Context) {
-	aui.SettingsSection(c, "Terminal", func() {
-		aui.PreferenceRow(c, "Shell", "The program a new terminal runs, with its arguments; empty for your login shell.", func() {
+func (t *Terminals) settingTab() {
+	aui.SettingsSection("Terminal", func() {
+		aui.PreferenceRow("Shell", "The program a new terminal runs, with its arguments; empty for your login shell.", func() {
 			var cur string
 			t.set.Get(configFile, "shell", &cur)
 			v := cur
-			ui.Column(c).Width(220).Children(func() {
-				input.Input(c, &v, input.InputProps{Placeholder: "login shell"}).Label("Shell")
+			ui.Column().Style(style.Width(220)).Children(func() {
+				input.Input(&v, input.InputProps{Placeholder: "login shell"}).Label("Shell")
 			})
 			if v != cur {
 				t.set.Set(configFile, "shell", v)
 			}
 		})
-		aui.PreferenceRow(c, "Font family", "A font family, or a comma-separated list; empty for the system's monospaced font.", func() {
+		aui.PreferenceRow("Font family", "A font family, or a comma-separated list; empty for the system's monospaced font.", func() {
 			var cur string
 			t.set.Get(configFile, "fontFamily", &cur)
 			v := cur
-			ui.Column(c).Width(220).Children(func() {
-				input.Input(c, &v, input.InputProps{Placeholder: "monospace"}).Label("Font family")
+			ui.Column().Style(style.Width(220)).Children(func() {
+				input.Input(&v, input.InputProps{Placeholder: "monospace"}).Label("Font family")
 			})
 			if v != cur {
 				t.set.Set(configFile, "fontFamily", v)
 			}
 		})
-		aui.PreferenceRow(c, "Font size", "In points; empty for 13.", func() {
+		aui.PreferenceRow("Font size", "In points; empty for 13.", func() {
 			var size float32
 			t.set.Get(configFile, "fontSize", &size)
 			cur := ""
@@ -320,8 +323,8 @@ func (t *Terminals) settingTab(c *ui.Context) {
 				cur = strconv.FormatFloat(float64(size), 'f', -1, 32)
 			}
 			v := cur
-			ui.Column(c).Width(80).Children(func() {
-				input.Input(c, &v, input.InputProps{Placeholder: "13"}).Label("Font size")
+			ui.Column().Style(style.Width(80)).Children(func() {
+				input.Input(&v, input.InputProps{Placeholder: "13"}).Label("Font size")
 			})
 			if v != cur {
 				if n, err := strconv.ParseFloat(v, 32); err == nil && n > 0 {

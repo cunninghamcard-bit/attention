@@ -13,6 +13,7 @@ import (
 
 	"github.com/arcships/rutis/go/rutis"
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -60,12 +61,18 @@ type Shell struct {
 	mu      sync.Mutex
 	win     *mygo.Window
 	hidden  bool
-	root    func(c *ui.Context)
+	root    *ui.Signal[func()]
+	rev     *ui.Signal[uint64]
 	pending []func()
 }
 
 // New creates a Shell instance.
-func New() *Shell { return &Shell{} }
+func New() *Shell {
+	return &Shell{
+		root: ui.NewSignalFunc((func())(nil), func(_, _ func()) bool { return false }),
+		rev:  ui.NewSignal(uint64(0)),
+	}
+}
 
 // Ready reports whether the window is up.
 func (s *Shell) Ready(context.Context) (bool, error) { return s.Window() != nil, nil }
@@ -100,31 +107,25 @@ func (s *Shell) Window() *mygo.Window {
 
 // Invalidate marks the window for redraw when open.
 func (s *Shell) Invalidate() {
+	if s == nil {
+		return
+	}
+	s.rev.Set(s.rev.Peek() + 1)
 	if w := s.Window(); w != nil {
 		w.Invalidate()
 	}
 }
 
 // SetRoot installs the view the window draws; off removes it.
-func (s *Shell) SetRoot(view func(c *ui.Context)) (off func()) {
+func (s *Shell) SetRoot(view func()) (off func()) {
 	if s == nil {
 		return func() {}
 	}
-	s.mu.Lock()
-	s.root = view
-	w := s.win
-	s.mu.Unlock()
-	if w != nil {
-		w.Invalidate()
-	}
+	s.root.Set(view)
+	s.Invalidate()
 	return func() {
-		s.mu.Lock()
-		s.root = nil
-		w := s.win
-		s.mu.Unlock()
-		if w != nil {
-			w.Invalidate()
-		}
+		s.root.Set(nil)
+		s.Invalidate()
 	}
 }
 
@@ -134,29 +135,32 @@ func (s *Shell) Update(fn func()) {
 		fn()
 		return
 	}
+	wrapped := func() {
+		fn()
+		s.rev.Set(s.rev.Peek() + 1)
+	}
 	s.mu.Lock()
 	w := s.win
 	if w == nil {
-		s.pending = append(s.pending, fn)
+		s.pending = append(s.pending, wrapped)
 		s.mu.Unlock()
 		return
 	}
 	s.mu.Unlock()
-	w.Update(fn)
+	w.Update(wrapped)
 }
 
 // View is the window's content.
-func (s *Shell) View(c *ui.Context) {
-	s.mu.Lock()
-	r := s.root
-	s.mu.Unlock()
-	if r != nil {
-		r(c)
-		return
-	}
-	t := c.Theme()
-	ui.Column(c).Fill().Center().Background(t.Background).Children(func() {
-		ui.Text(c, "Loading…").TextColor(t.TextMuted)
+func (s *Shell) View() {
+	ui.Dynamic(func() {
+		_ = s.rev.Get()
+		if r := s.root.Get(); r != nil {
+			r()
+			return
+		}
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Background(style.Palette.Background)).Children(func() {
+			ui.Text("Loading…").Style(style.TextColor(style.Palette.TextMuted))
+		})
 	})
 }
 

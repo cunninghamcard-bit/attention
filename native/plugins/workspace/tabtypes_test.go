@@ -36,7 +36,7 @@ func TestTypesComingAndGoingReclaimTabs(t *testing.T) {
 	tb := ws.open("/m/alpha.md", nil)
 	var closed []int
 	off := ws.tabTypes.Register(tabtypes.TabType{ID: "ext-md", Kind: "markdown", Priority: tabtypes.Extension, Patterns: []string{"*.md"},
-		Body:   func(c *ui.Context, _ tabtypes.Props) { ui.Text(c, "extension body") },
+		Body:   func(_ tabtypes.Props) { ui.Text("extension body") },
 		Closed: func(id int) { closed = append(closed, id) },
 	})
 	tt.Frame()
@@ -50,7 +50,7 @@ func TestTypesComingAndGoingReclaimTabs(t *testing.T) {
 	}
 	tb2 := ws.openIn("/m/beta.md", nil, true)
 	off = ws.tabTypes.Register(tabtypes.TabType{ID: "ext-md", Kind: "markdown", Priority: tabtypes.Extension, Patterns: []string{"*.md"},
-		Body:   func(c *ui.Context, _ tabtypes.Props) {},
+		Body:   func(_ tabtypes.Props) {},
 		Closed: func(id int) { closed = append(closed, id) },
 	})
 	defer off()

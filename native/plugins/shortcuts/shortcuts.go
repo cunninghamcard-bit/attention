@@ -122,7 +122,7 @@ func (s *Shortcuts) Captured() bool {
 }
 
 // View runs the command of every combination pressed this frame.
-func (s *Shortcuts) View(c *ui.Context) {
+func (s *Shortcuts) View() {
 	captured := s.Captured()
 	s.SetCapture(false)
 	cmds := s.actions.Commands()
@@ -146,16 +146,15 @@ func (s *Shortcuts) View(c *ui.Context) {
 					continue
 				}
 			}
-			if !c.Shortcut(b.Mods, b.Key) {
-				continue
-			}
-			if cmd.Main != nil {
-				cmd.Main()
-			} else {
-				run := cmd.Run
-				go func() { _, _ = run(s.ctx, actions.Args{Params: map[string]string{}}) }()
-			}
-			break
+			cmd := cmd
+			ui.Shortcut(b.Mods, b.Key, func() {
+				if cmd.Main != nil {
+					cmd.Main()
+				} else {
+					run := cmd.Run
+					go func() { _, _ = run(s.ctx, actions.Args{Params: map[string]string{}}) }()
+				}
+			})
 		}
 	}
 }

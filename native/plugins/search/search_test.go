@@ -57,7 +57,7 @@ func TestPanelOpensTheMatch(t *testing.T) {
 		return projectplugin.SearchResult{}, nil
 	}
 	s.sort()
-	tt := ui.NewTester(func(c *ui.Context) { s.view(c, slots.PanelProps{}) }, 400, 600)
+	tt := ui.NewTester(func() { s.view(slots.PanelProps{}) }, 400, 600)
 	tt.Frame()
 	if !tt.HasText("4 results in 3 files") {
 		t.Fatalf("texts: %v", tt.Texts())

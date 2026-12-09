@@ -11,6 +11,7 @@ import (
 	"github.com/cunninghamcard-bit/acard-ui/components/selectmenu"
 	"github.com/cunninghamcard-bit/acard-ui/components/toggleswitch"
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/cunninghamcard-bit/attention/native/plugins/settings"
@@ -24,7 +25,7 @@ type tab struct {
 
 type rowSpec struct {
 	label, desc string
-	control     func(c *ui.Context)
+	control     func()
 }
 
 type sectionSpec struct {
@@ -33,15 +34,15 @@ type sectionSpec struct {
 }
 
 // View draws the Appearance settings tab.
-func (a *Appearance) View(c *ui.Context) {
+func (a *Appearance) View() {
 	s := a.Settings()
 	if !a.tab.init {
 		a.tab = tab{iface: s.InterfaceFont, text: s.TextFont, mono: s.MonospaceFont, init: true}
 	}
 	for _, sec := range a.sections(s) {
-		aui.SettingsSection(c, sec.title, func() {
+		aui.SettingsSection(sec.title, func() {
 			for _, r := range sec.rows {
-				aui.PreferenceRow(c, r.label, r.desc, func() { r.control(c) })
+				aui.PreferenceRow(r.label, r.desc, func() { r.control() })
 			}
 		})
 	}
@@ -122,83 +123,97 @@ func (a *Appearance) sections(s Settings) []sectionSpec {
 	}
 }
 
-func (a *Appearance) themesFolder(c *ui.Context) {
-	ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-		if button.Button(c, button.ButtonProps{Variant: button.ButtonGhost, LabelKey: "Reload",
-			Children: func() { ui.Text(c, "Reload") }}).Clicked() {
+func (a *Appearance) themesFolder() {
+	ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+		button.Button(button.ButtonProps{Variant: button.ButtonGhost, LabelKey: "Reload",
+			Children: func() { ui.Text("Reload") }}).OnClick(func() {
 			a.Reload()
-		}
-		if button.Button(c, button.ButtonProps{Variant: button.ButtonSecondary, LabelKey: "Open",
-			Children: func() { ui.Text(c, "Open") }}).Clicked() {
+		})
+		button.Button(button.ButtonProps{Variant: button.ButtonSecondary, LabelKey: "Open",
+			Children: func() { ui.Text("Open") }}).OnClick(func() {
 			dir := a.dir
 			go func() {
 				_ = os.MkdirAll(dir, 0o755)
 				_ = mygo.Shell.OpenPath(dir)
 			}()
-		}
+		})
 	})
 }
 
 func (a *Appearance) selectSpec(label, desc, key, cur string, opts []selectmenu.SelectOption) rowSpec {
-	return rowSpec{label: label, desc: desc, control: func(c *ui.Context) {
-		v := cur
-		selectmenu.Select(c.Key("appearance:"+key), &v, selectmenu.SelectProps{Options: opts}).Label(label).Width(176)
-		if v != cur {
-			a.set.Set(settings.Appearance, key, v)
-		}
+	return rowSpec{label: label, desc: desc, control: func() {
+		v := ui.NewSignal(cur)
+		ui.Effect(func() {
+			if next := v.Get(); next != cur {
+				cur = next
+				a.set.Set(settings.Appearance, key, next)
+			}
+		})
+		selectmenu.Select(v, selectmenu.SelectProps{Options: opts}).Key("appearance:" + key).Label(label).Style(style.Width(176))
 	}}
 }
 
 func (a *Appearance) switchSpec(label, desc, key string, cur bool) rowSpec {
-	return rowSpec{label: label, desc: desc, control: func(c *ui.Context) {
-		on := cur
-		if toggleswitch.Switch(c, &on, toggleswitch.SwitchProps{}).Label(label).Changed() {
-			a.set.Set(settings.Appearance, key, on)
-		}
+	return rowSpec{label: label, desc: desc, control: func() {
+		on := ui.NewSignal(cur)
+		ui.Effect(func() {
+			if next := on.Get(); next != cur {
+				cur = next
+				a.set.Set(settings.Appearance, key, next)
+			}
+		})
+		toggleswitch.Switch(on, toggleswitch.SwitchProps{}).Label(label)
 	}}
 }
 
 func (a *Appearance) fontSpec(label, desc, key string, draft *string, cur, placeholder string) rowSpec {
-	return rowSpec{label: label, desc: desc, control: func(c *ui.Context) {
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			prev := *draft
-			ui.Column(c).Width(220).Children(func() {
-				input.Input(c, draft, input.InputProps{Placeholder: placeholder}).Label(label)
-			})
-			if *draft != prev {
-				if *draft == "" {
+	return rowSpec{label: label, desc: desc, control: func() {
+		sig := ui.NewSignal(*draft)
+		ui.Effect(func() {
+			next := sig.Get()
+			if next != *draft {
+				*draft = next
+				if next == "" {
 					a.set.Unset(settings.Appearance, key)
 				} else {
-					a.set.Set(settings.Appearance, key, *draft)
+					a.set.Set(settings.Appearance, key, next)
 				}
 			}
+		})
+		ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+			ui.Column().Style(style.Width(220)).Children(func() {
+				input.Input(sig, input.InputProps{Placeholder: placeholder}).Label(label)
+			})
 			if cur != "" {
-				if resetButton(c).Clicked() {
-					*draft = ""
-					a.set.Unset(settings.Appearance, key)
-				}
+				resetButton().OnClick(func() {
+					sig.Set("")
+				})
 			}
 		})
 	}}
 }
 
 func (a *Appearance) numberSpec(label, desc, key string, cur, def, low, high float64) rowSpec {
-	return rowSpec{label: label, desc: desc, control: func(c *ui.Context) {
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			v := cur
-			if numberfield.NumberField(c.Key("appearance:"+key), &v, numberfield.NumberFieldProps{
-				Min: low, Max: high, Step: 1, Size: numberfield.NumberFieldSm,
-			}).Label(label).Changed() {
+	return rowSpec{label: label, desc: desc, control: func() {
+		v := ui.NewSignal(cur)
+		ui.Effect(func() {
+			if next := v.Get(); next != cur {
+				cur = next
 				if key == "tabSize" {
-					a.set.Set(settings.Appearance, key, int(v))
+					a.set.Set(settings.Appearance, key, int(next))
 				} else {
-					a.set.Set(settings.Appearance, key, v)
+					a.set.Set(settings.Appearance, key, next)
 				}
 			}
+		})
+		ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+			numberfield.NumberField(v, numberfield.NumberFieldProps{
+				Min: low, Max: high, Step: 1, Size: numberfield.NumberFieldSm,
+			}).Key("appearance:" + key).Label(label)
 			if cur != def {
-				if resetButton(c).Clicked() {
+				resetButton().OnClick(func() {
 					a.set.Unset(settings.Appearance, key)
-				}
+				})
 			}
 		})
 	}}
@@ -213,7 +228,7 @@ func (a *Appearance) themeOptions(dark bool) []selectmenu.SelectOption {
 	return opts
 }
 
-func resetButton(c *ui.Context) ui.Element {
-	return button.Button(c, button.ButtonProps{Variant: button.ButtonGhost, LabelKey: "Reset",
-		Children: func() { ui.Text(c, "Reset") }})
+func resetButton() ui.Element {
+	return button.Button(button.ButtonProps{Variant: button.ButtonGhost, LabelKey: "Reset",
+		Children: func() { ui.Text("Reset") }})
 }

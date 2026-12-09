@@ -17,6 +17,7 @@ import (
 	"github.com/cunninghamcard-bit/acard-ui/icon"
 	"github.com/cunninghamcard-bit/acard-ui/tokens"
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/cunninghamcard-bit/attention/native/internal/paths"
@@ -161,6 +162,7 @@ func (s *Settings) Set(file, key string, v any) {
 	s.gen++
 	s.mu.Unlock()
 	s.saver(file).Soon()
+	// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
 	s.sh.Invalidate()
 }
 
@@ -174,6 +176,7 @@ func (s *Settings) Unset(file, key string) {
 	s.gen++
 	s.mu.Unlock()
 	s.saver(file).Soon()
+	// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
 	s.sh.Invalidate()
 }
 
@@ -210,6 +213,7 @@ func (s *Settings) Load(names ...string) {
 		}
 		s.gen++
 		s.mu.Unlock()
+		// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
 		s.sh.Invalidate()
 	})
 }
@@ -232,7 +236,8 @@ func (s *Settings) Toggle() {
 }
 
 // View draws the modal while it is open.
-func (s *Settings) View(c *ui.Context) {
+func (s *Settings) View() {
+	c := ui.Current()
 	if !s.open {
 		return
 	}
@@ -261,23 +266,31 @@ func (s *Settings) View(c *ui.Context) {
 	if cur != nil {
 		title = cur.Title
 	}
-	winW, winH := c.Size()
-	w, h := min(winW*0.9, 900), min(winH*0.85, 700)
-	// The dialog's own header and body take their room out of the panel
-	// (dialog's .header and .body): four --space-6 paddings, the title's
-	// line, and the header's hairline.
-	tok := tokens.TokensOf(c)
+	sz := c.Size().Get()
+	w, h := min(sz.Width*0.9, 900), min(sz.Height*0.85, 700)
+	tok := tokens.TokensOf()
 	body := max(h-(4*tok.Space6+tok.TextLg*tok.LeadingBody+1), 240)
-	panel := dialog.Dialog(c, &s.open, dialog.DialogProps{Title: title, Children: func() {
-		if c.Shortcut(ui.Cmd, ui.KeyComma) {
+	openSig := ui.NewSignal(s.open)
+	ui.Effect(func() {
+		if !openSig.Get() && s.open {
 			s.open = false
-			return
+			s.sh.Invalidate()
 		}
-		s.body(c, options, core, cur, w, body)
-	}})
-	// The settings surface is as wide as the window allows, where Arc's
-	// dialog is min(100vw - --space-8, 440).
-	panel.Width(w).MaxHeight(h)
+	})
+	panel := dialog.Dialog(openSig, dialog.DialogProps{
+		Title:    title,
+		MaxWidth: w,
+		Children: func() {
+			s.body(options, core, cur, w, body)
+		},
+	})
+	if panel.Valid() {
+		panel.Style(style.Width(w), style.MaxHeight(h)).
+			OnShortcut(ui.Cmd, ui.KeyComma, func() {
+				s.open = false
+				openSig.Set(false)
+			})
+	}
 }
 
 func (s *Settings) saver(file string) *persist.Saver {
@@ -291,46 +304,53 @@ func (s *Settings) saver(file string) *persist.Saver {
 	return sv
 }
 
-func (s *Settings) body(c *ui.Context, options, core []slots.SettingsSection, cur *slots.SettingsSection, w, h float32) {
-	t := c.Theme()
-	ui.Row(c).FillWidth().Height(h).AlignItems(ui.Stretch).Background(t.Background).Children(func() {
-		ui.Column(c).Width(min(max(w*0.25, 190), 230)).Shrink(0).FillHeight().Gap(8).
-			Background(t.Surface).BorderWidth(0, 1, 0, 0).BorderColor(t.Border).Padding(12).Children(func() {
-			searchfield.SearchField(c.Key("settings:search"), &s.query, searchfield.SearchFieldProps{Placeholder: "Search settings"}).Label("Search settings").FillWidth()
-			ui.Scroll(c).Grow(1).FillWidth().Children(func() {
-				ui.Column(c).FillWidth().Gap(2).Children(func() {
-					s.group(c, "Options", options)
-					s.group(c, "Core plugins", core)
+func (s *Settings) body(options, core []slots.SettingsSection, cur *slots.SettingsSection, w, h float32) {
+	querySig := ui.NewSignal(s.query)
+	ui.Effect(func() {
+		if q := querySig.Get(); q != s.query {
+			s.query = q
+			s.sh.Invalidate()
+		}
+	})
+	ui.Row().Style(style.Width(style.Fill), style.Height(h), style.Align(style.Stretch), style.Background(style.Palette.Background)).Children(func() {
+		ui.Column().Style(style.Width(min(max(w*0.25, 190), 230)), style.NoShrink(true), style.Height(style.Fill), style.Gap(8), style.Background(style.Palette.Surface), style.BorderColor(style.Palette.Border), style.Padding(12), style.BorderWidth(0, 1, 0, 0)).Children(func() {
+			sf := searchfield.SearchField(querySig, searchfield.SearchFieldProps{Placeholder: "Search settings"})
+			sf.Key("settings:search").Label("Search settings").Style(style.Width(style.Fill))
+			ui.ScrollView().Style(style.Grow(1), style.Width(style.Fill)).Children(func() {
+				ui.Column().Style(style.Width(style.Fill), style.Gap(2)).Children(func() {
+					s.group("Options", options)
+					s.group("Core plugins", core)
 				})
 			})
 		})
-		ui.Scroll(c).Grow(1).Fill().Background(t.Background).Children(func() {
-			ui.Column(c).FillWidth().Padding(28, 36, 36, 36).Gap(20).Children(func() {
+		ui.ScrollView().Style(style.Grow(1), style.Width(style.Fill), style.Height(style.Fill), style.Background(style.Palette.Background)).Children(func() {
+			ui.Column().Style(style.Width(style.Fill), style.Padding(28, 36, 36, 36), style.Gap(20)).Children(func() {
 				if cur == nil {
-					emptystate.EmptyState(c.Key("settings:empty"), emptystate.EmptyStateProps{
+					emptystate.EmptyState(emptystate.EmptyStateProps{
 						Title:       "No matching settings",
 						Description: "Try a different keyword or clear the search filter.",
 						IconKey:     "search",
-						Icon:        func() ui.Element { return ui.Icon(c, icon.Search.SVG()).Size(20, 20) },
-					})
+						Icon:        func() ui.Element { return ui.Icon(icon.Search.SVG()).Style(style.Width(20), style.Height(20)) },
+					}).Key("settings:empty")
 					return
 				}
-				cur.View(c)
+				cur.View()
 			})
 		})
 	})
 }
 
-func (s *Settings) group(c *ui.Context, title string, secs []slots.SettingsSection) {
+func (s *Settings) group(title string, secs []slots.SettingsSection) {
 	if len(secs) == 0 {
 		return
 	}
-	ui.Box(c).Padding(6, 8).Children(func() { aui.SectionLabel(c, title) })
+	ui.Box().Style(style.Padding(6, 8)).Children(func() { aui.SectionLabel(title) })
 	for _, sec := range secs {
 		id := sec.ID
-		if aui.SidebarItem(c, aui.SidebarItemProps{Key: "settings:" + id, Label: sec.Title, Icon: sec.Icon, Selected: id == s.shown}).Clicked() {
+		aui.SidebarItem(aui.SidebarItemProps{Key: "settings:" + id, Label: sec.Title, Icon: sec.Icon, Selected: id == s.shown}).OnClick(func() {
 			s.shown = id
-		}
+			s.sh.Invalidate()
+		})
 	}
 }
 
@@ -350,15 +370,15 @@ func matches(sec slots.SettingsSection, query string) bool {
 	return false
 }
 
-func general(c *ui.Context) {
-	aui.SettingsSection(c, "App", func() {
-		aui.PreferenceRow(c, "Current version", cli.Version, nil)
-		aui.PreferenceRow(c, "Configuration folder", paths.ConfigDir(), func() {
-			if button.Button(c, button.ButtonProps{Variant: button.ButtonSecondary, LabelKey: "Open",
-				Children: func() { ui.Text(c, "Open") }}).Clicked() {
+func general() {
+	aui.SettingsSection("App", func() {
+		aui.PreferenceRow("Current version", cli.Version, nil)
+		aui.PreferenceRow("Configuration folder", paths.ConfigDir(), func() {
+			button.Button(button.ButtonProps{Variant: button.ButtonSecondary, LabelKey: "Open",
+				Children: func() { ui.Text("Open") }}).OnClick(func() {
 				dir := paths.ConfigDir()
 				go func() { _ = mygo.Shell.OpenPath(dir) }()
-			}
+			})
 		})
 	})
 }

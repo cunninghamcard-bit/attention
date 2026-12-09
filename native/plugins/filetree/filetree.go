@@ -24,6 +24,7 @@ import (
 	"github.com/cunninghamcard-bit/acard-ui/icon"
 	"github.com/cunninghamcard-bit/acard-ui/tokens"
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/cunninghamcard-bit/attention/native/internal/watchq"
@@ -145,13 +146,13 @@ var Plugin = rutis.Define(rutis.Plugin[struct{}]{
 		off := sl.RegisterPanel(slots.Panel{
 			ID: PanelID, Title: "Project", Icon: icon.Folder.SVG(), Dock: slots.Context, Order: 0, Weight: 3,
 			Heading: tr.heading, Actions: tr.actions,
-			View:  func(c *ui.Context, _ slots.PanelProps) { tr.view(c) },
+			View:  func(_ slots.PanelProps) { tr.view() },
 			State: tr.state, Restore: tr.restore,
 		})
 		reveal := func() { lyt.RevealPanel(PanelID) }
 		offSection := sl.RegisterSettingsSection(slots.SettingsSection{ID: "file", Title: "Files and links", Icon: auiicon.Must("folder-cog"), Order: 10,
 			Keywords: []string{"Projects", "mount"},
-			View:     func(c *ui.Context) { tr.folders(c, project.RemoveMount) }})
+			View:     func() { tr.folders(project.RemoveMount) }})
 		offCmd := act.Add(actions.Command{ID: "file-explorer:open", Title: "Open file explorer", Main: reveal, Run: func(ctx context.Context, _ actions.Args) (string, error) {
 			return shell.OnMain(ctx, sh, func() (string, error) { reveal(); return "", nil })
 		}})
@@ -513,7 +514,8 @@ func (tr *Tree) editRowInto(rows []treeRow) []treeRow {
 	return out
 }
 
-func (tr *Tree) view(c *ui.Context) {
+func (tr *Tree) view() {
+	c := ui.Current()
 	t := c.Theme()
 	ws := tr.ws
 	current := ""
@@ -521,40 +523,43 @@ func (tr *Tree) view(c *ui.Context) {
 		current = ws.ActivePath()
 	}
 	tr.follow(current)
-	ui.Column(c).Fill().Children(func() {
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if !tr.mountsLoaded {
-			ui.Box(c).Padding(10, 12).Children(func() {
-				skeleton.Skeleton(c, skeleton.SkeletonProps{Label: "Loading the projects", Lines: 4})
+			ui.Box().Style(s.Padding(10, 12)).Children(func() {
+				skeleton.Skeleton(skeleton.SkeletonProps{Label: "Loading the projects", Lines: 4})
 			})
 			return
 		}
-		tr.contextBanner(c)
+		tr.contextBanner()
 		rows := tr.treeRows()
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if len(rows) == 0 {
 			title, desc := "No projects yet", "Add a folder to browse its files here."
 			if len(tr.mounts) > 0 || tr.otherDir != "" {
 				title, desc = "Empty folder", "No files in this directory."
 			}
-			ui.Box(c).Padding(20, 12).Children(func() {
+			ui.Box().Style(s.Padding(20, 12)).Children(func() {
+				// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 				emptystate.EmptyState(c.Key("filetree:empty"), emptystate.EmptyStateProps{
 					Title:       title,
 					Description: desc,
 					IconKey:     "folder",
-					Icon:        func() ui.Element { return ui.Icon(c, icon.Folder.SVG()).Size(20, 20) },
+					Icon:        func() ui.Element { return ui.Icon(icon.Folder.SVG()).Size(20, 20) },
 				})
 			})
 			return
 		}
 		app := tr.app.Settings()
-		ui.List(c, nil, len(rows), func(i int) {
+		ui.List(nil, len(rows), func(i int) {
 			r := rows[i]
 			if r.edit != nil {
-				tr.editRow(c, r)
+				tr.editRow(r)
 				return
 			}
 			e := r.entry
 			selected := !e.Dir && e.Path == current
-			row := aui.SideRow(c, aui.SideRowProps{Key: e.Path, Selected: selected, Depth: r.depth, Height: treeRowHeight, Guides: app.ShowGuides})
+			row := aui.SideRow(aui.SideRowProps{Key: e.Path, Selected: selected, Depth: r.depth, Height: treeRowHeight, Guides: app.ShowGuides})
 			if row.Clicked() {
 				if e.Dir {
 					tr.toggleDir(e.Path)
@@ -566,39 +571,44 @@ func (tr *Tree) view(c *ui.Context) {
 				}
 			}
 			if ws != nil {
-				tooltip.Tooltip(c, row, tooltip.TooltipProps{Text: ws.Display(e.Path)})
+				tooltip.Tooltip(row, tooltip.TooltipProps{Text: ws.Display(e.Path)})
 			}
 			rowCopy := r
 			row.ContextMenu(func(menu *ui.Menu) { tr.entryMenu(menu, rowCopy) })
 			row.Children(func() {
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if e.Dir {
 					d := tr.dirs[e.Path]
 					open := d != nil && d.expanded
 					if !tr.app.Icons().Show {
-						aui.Disclosure(c, open, 12)
+						aui.Disclosure(open, 12)
 					} else {
-						tr.app.Icons().Render(c, e.Name, true, open, t.Dark, 15)
+						tr.app.Icons().Render(e.Name, true, open, t.Dark, 15)
 					}
 				} else {
 					if !tr.app.Icons().Show {
-						ui.Box(c).Width(12).Shrink(0)
+						ui.Box().Style(s.Width(12), s.NoShrink(true))
 					} else {
-						tr.app.Icons().Render(c, e.Name, false, false, t.Dark, 15)
+						tr.app.Icons().Render(e.Name, false, false, t.Dark, 15)
 					}
 				}
-				label := ui.Text(c, e.Name).SingleLine().Ellipsis("…").Shrink(1).FontSize(13).LineHeight(1.35)
+				label := ui.Text(e.Name).Style(s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.FontSize(13), s.LineHeight(1.35))
 				if r.mount != nil {
-					label.FontWeight(600).TextColor(t.Text)
+					// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
+					// TODO(mygo 1.0): .FontWeight is an attribute now: put s.FontWeight(…) in the element's Style, given a signal or a function of the state
+					label.FontWeight(600).TextColor(s.Palette.Text)
 				} else if selected {
+					// TODO(mygo 1.0): .FontWeight is an attribute now: put s.FontWeight(…) in the element's Style, given a signal or a function of the state
 					label.FontWeight(500)
 				}
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if e.Dir {
 					if d := tr.dirs[e.Path]; d != nil && d.err != "" {
-						tooltip.Tooltip(c, ui.Icon(c, icon.TriangleAlert.SVG()).Size(12, 12).TextColor(t.Warning).Shrink(0), tooltip.TooltipProps{Text: d.err})
+						tooltip.Tooltip(ui.Icon(icon.TriangleAlert.SVG()).Size(12, 12).Style(s.TextColor(s.Palette.Warning), s.NoShrink(true)), tooltip.TooltipProps{Text: d.err})
 					}
 				}
 			})
-		}).Grow(1).FillWidth().Padding(4, 6)
+		}).Style(s.Grow(1), s.Width(s.Fill), s.Padding(4, 6))
 	})
 }
 
@@ -609,16 +619,23 @@ func (tr *Tree) view(c *ui.Context) {
 // Not Arc's inline edit: that one is a display the person presses to turn into
 // a field, at the title's size and rise, where a new entry has no name to show
 // and the tree's rows are a compact 26 DIPs.
-func (tr *Tree) editRow(c *ui.Context, r treeRow) {
-	tok := tokens.TokensOf(c)
+func (tr *Tree) editRow(r treeRow) {
+	c := ui.Current()
+	tok := tokens.TokensOf()
 	e := r.edit
-	row := aui.SideRow(c, aui.SideRowProps{Key: "filetree:edit:" + e.key(), Depth: r.depth, Height: treeRowHeight})
+	row := aui.SideRow(aui.SideRowProps{Key: "filetree:edit:" + e.key(), Depth: r.depth, Height: treeRowHeight})
 	row.Children(func() {
-		field := ui.TextInput(c, &e.name).Grow(1).MinWidth(0).Height(treeRowHeight-6).
-			FontSize(12).Padding(0, 6).Radius(tok.RadiusControl).
-			Border(1, tok.BorderStrong).Background(tok.Surface).TextColor(tok.Foreground).
-			PlaceholderColor(tok.TextMuted).Placeholder(e.placeholder())
+		// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep e.name in a *ui.Signal and pass it
+		// TODO(mygo 1.0): .Radius(tok.RadiusControl) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Radius(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Border(tok.BorderStrong) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Border(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Background(tok.Surface) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .TextColor(tok.Foreground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .PlaceholderColor(tok.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.PlaceholderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		field := ui.TextInput(&e.name).
+			Placeholder(e.placeholder()).Style(s.Grow(1), s.MinWidth(0), s.Height(treeRowHeight-6), s.FontSize(12), s.Padding(0, 6), s.Radius(tok.RadiusControl), s.BorderWidth(1), s.BorderColor(tok.BorderStrong), s.Background(tok.Surface), s.TextColor(tok.Foreground), s.PlaceholderColor(tok.TextMuted))
 		field.FocusRing(false).AutoFocus()
+		// TODO(mygo 1.0): Submitted() is gone: run the code in .OnSubmit(func() { … })
+		// TODO(mygo 1.0): c.Shortcut is gone: use ui.Shortcut(mods, key, func() { … })
 		switch {
 		case field.Submitted():
 			tr.commitEdit(e)
@@ -767,18 +784,19 @@ func (tr *Tree) openTerminal(dir string) {
 // the projects: the mounts, each removable, and
 // Add project… (workspace:add-folder). The tree follows the project's
 // mounts-changed event.
-func (tr *Tree) folders(c *ui.Context, remove func(context.Context, string) error) {
-	t := c.Theme()
-	aui.SettingsSection(c, "Projects", func() {
+func (tr *Tree) folders(remove func(context.Context, string) error) {
+	aui.SettingsSection("Projects", func() {
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if len(tr.mounts) == 0 {
-			ui.Text(c, "No projects").FontSize(12).TextColor(t.TextMuted)
+			ui.Text("No projects").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 		}
+		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		for _, m := range tr.mounts {
 			id := m.ID
-			aui.PreferenceRow(c, m.Name, m.Path, func() {
-				tr.swatches(c, m)
-				if button.Button(c, button.ButtonProps{Variant: button.ButtonSecondary, LabelKey: "Remove",
-					Children: func() { ui.Text(c, "Remove") }}).Clicked() {
+			aui.PreferenceRow(m.Name, m.Path, func() {
+				tr.swatches(m)
+				if button.Button(button.ButtonProps{Variant: button.ButtonSecondary, LabelKey: "Remove",
+					Children: func() { ui.Text("Remove") }}).Clicked() {
 					go func() {
 						if err := remove(tr.ctx, id); err != nil && tr.ctx.Err() == nil {
 							tr.fail("Project", err.Error())
@@ -788,9 +806,9 @@ func (tr *Tree) folders(c *ui.Context, remove func(context.Context, string) erro
 			})
 		}
 	})
-	add := button.Button(c, button.ButtonProps{Variant: button.ButtonSecondary, LabelKey: "Add project…", Children: func() {
-		ui.Icon(c, auiicon.Must("folder-plus")).Size(16, 16)
-		ui.Text(c, "Add project…")
+	add := button.Button(button.ButtonProps{Variant: button.ButtonSecondary, LabelKey: "Add project…", Children: func() {
+		ui.Icon(auiicon.Must("folder-plus")).Size(16, 16)
+		ui.Text("Add project…")
 	}})
 	if add.Clicked() {
 		if cmd := tr.act.Lookup("workspace:add-folder"); cmd != nil {
@@ -964,8 +982,9 @@ func (tr *Tree) addAsProject(dir string) {
 
 // contextBanner shows either the "Browsing B · Back to A" bar when detached
 // from ActiveProject, or the "Add as project" bar for Other files.
-func (tr *Tree) contextBanner(c *ui.Context) {
-	t := c.Theme()
+func (tr *Tree) contextBanner() {
+	c := ui.Current()
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if tr.isBrowsingOther() {
 		backLabel := "Back to active"
 		if am, ok := tr.mountByPath(tr.activeMount); ok {
@@ -973,28 +992,30 @@ func (tr *Tree) contextBanner(c *ui.Context) {
 		} else if tr.active != "" {
 			backLabel = "Back to Other"
 		}
-		ui.Row(c).Key("filetree:browsing-banner").FillWidth().Padding(4, 10).Gap(6).AlignItems(ui.Center).Children(func() {
+		ui.Row().Key("filetree:browsing-banner").Style(s.Width(s.Fill), s.Padding(4, 10), s.Gap(6), s.Align(s.Center)).Children(func() {
 			label := "All projects"
 			if bm, ok := tr.shownMount(); ok {
 				label = "Browsing " + bm.Name
 			}
-			ui.Text(c, label).FontSize(11).TextColor(t.TextMuted).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+			ui.Text(label).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0))
+			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 			if button.Button(c.Key("filetree:back-active"), button.ButtonProps{
 				Variant: button.ButtonGhost, Size: button.ButtonSm,
-				Children: func() { ui.Text(c, backLabel).FontSize(11) },
+				Children: func() { ui.Text(backLabel).Style(s.FontSize(11)) },
 			}).Clicked() {
 				tr.backToActive()
 			}
 		})
 		return
 	}
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if tr.otherDir != "" && !tr.browsingPinned {
 		dir := tr.otherDir
-		ui.Row(c).Key("filetree:other-banner").FillWidth().Padding(4, 10).Gap(6).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, "Outside workspace").FontSize(11).TextColor(t.TextMuted).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+		ui.Row().Key("filetree:other-banner").Style(s.Width(s.Fill), s.Padding(4, 10), s.Gap(6), s.Align(s.Center)).Children(func() {
+			ui.Text("Outside workspace").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0))
 			if button.Button(c.Key("filetree:add-as-project"), button.ButtonProps{
 				Variant: button.ButtonSecondary, Size: button.ButtonSm,
-				Children: func() { ui.Text(c, "Add as project").FontSize(11) },
+				Children: func() { ui.Text("Add as project").Style(s.FontSize(11)) },
 			}).Clicked() {
 				tr.addAsProject(dir)
 			}
@@ -1004,8 +1025,8 @@ func (tr *Tree) contextBanner(c *ui.Context) {
 
 // heading is the section's header: a clickable project switcher popover
 // showing the currently browsed project (or Other / Projects).
-func (tr *Tree) heading(c *ui.Context) {
-	t := c.Theme()
+func (tr *Tree) heading() {
+	c := ui.Current()
 	m, hasMount := tr.shownMount()
 	title := "Projects"
 	switch {
@@ -1014,45 +1035,46 @@ func (tr *Tree) heading(c *ui.Context) {
 	case tr.otherDir != "" && !tr.browsingPinned:
 		title = "Other · " + filepath.Base(tr.otherDir)
 	}
-	trigger := ui.Row(c).Key("filetree:switcher-trigger").Grow(1).MinWidth(0).Gap(6).AlignItems(ui.Center).Cursor(ui.CursorPointer)
+	trigger := ui.Row().Key("filetree:switcher-trigger").Style(s.Grow(1), s.MinWidth(0), s.Gap(6), s.Align(s.Center), s.Cursor(s.CursorPointer))
 	if hasMount {
 		cm := m
 		trigger.ContextMenu(func(menu *ui.Menu) { tr.colorMenu(menu, cm) })
 	}
 	trigger.Children(func() {
-		ui.Text(c, title).FontSize(13).FontWeight(600).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
+		ui.Text(title).Style(s.FontSize(13), s.FontWeight(600), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0))
 		// The up-down pair, not a chevron: the section header already draws
 		// a disclosure triangle beside it, and a second chevron read as the
 		// same fold.
-		ui.Icon(c, icon.ChevronsUpDown.SVG()).Size(12, 12).TextColor(t.TextMuted).Shrink(0)
+		ui.Icon(icon.ChevronsUpDown.SVG()).Size(12, 12).Style(s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
 	})
 	// Popover toggles tr.switcherOpen on a press on the trigger itself
 	// (Radix's PopoverTrigger), so a toggle here would cancel it out.
+	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 	popover.Popover(c.Key("filetree:switcher"), trigger, &tr.switcherOpen, popover.PopoverProps{
 		Label: "Switch project",
 		Panel: func(panel ui.Element) ui.Element { return panel.MinWidth(180).Padding(4) },
 		Content: func() {
-			ui.Column(c).FillWidth().Gap(2).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
 				for _, proj := range tr.mounts {
 					p := proj
 					selected := hasMount && m.Path == p.Path
-					row := aui.SideRow(c, aui.SideRowProps{Key: "sw:" + p.ID, Selected: selected, Height: 28})
+					row := aui.SideRow(aui.SideRowProps{Key: "sw:" + p.ID, Selected: selected, Height: 28})
 					if row.Clicked() {
 						tr.browseProject(p.Path)
 						tr.switcherOpen = false
 					}
 					row.Children(func() {
-						ui.Text(c, p.Name).FontSize(12).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+						ui.Text(p.Name).Style(s.FontSize(12), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0))
 					})
 				}
 				allSelected := !hasMount && tr.otherDir == ""
-				allRow := aui.SideRow(c, aui.SideRowProps{Key: "sw:all", Selected: allSelected, Height: 28})
+				allRow := aui.SideRow(aui.SideRowProps{Key: "sw:all", Selected: allSelected, Height: 28})
 				if allRow.Clicked() {
 					tr.browseProject("")
 					tr.switcherOpen = false
 				}
 				allRow.Children(func() {
-					ui.Text(c, "All projects").FontSize(12).TextColor(t.TextMuted)
+					ui.Text("All projects").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 				})
 			})
 		},
@@ -1060,7 +1082,7 @@ func (tr *Tree) heading(c *ui.Context) {
 }
 
 // actions are the section's Add project… and Collapse all.
-func (tr *Tree) actions(c *ui.Context) {
+func (tr *Tree) actions() {
 	allCollapsed := tr.allCollapsed()
 	collapseIcon := icon.ChevronsDownUp.SVG()
 	collapseTip := "Collapse all"
@@ -1068,8 +1090,8 @@ func (tr *Tree) actions(c *ui.Context) {
 		collapseIcon = icon.ChevronsUpDown.SVG()
 		collapseTip = "Expand all"
 	}
-	add := button.Button(c, button.ButtonProps{Label: "Add project…", Variant: button.ButtonGhost, Size: button.ButtonSm,
-		Children: func() { ui.Icon(c, auiicon.Must("folder-plus")).Size(14, 14) }}).Width(28).PaddingX(0)
+	add := button.Button(button.ButtonProps{Label: "Add project…", Variant: button.ButtonGhost, Size: button.ButtonSm,
+		Children: func() { ui.Icon(auiicon.Must("folder-plus")).Size(14, 14) }}).Width(28).PaddingX(0)
 	if add.Clicked() {
 		if cmd := tr.act.Lookup("workspace:add-folder"); cmd != nil {
 			go func() {
@@ -1079,13 +1101,13 @@ func (tr *Tree) actions(c *ui.Context) {
 			}()
 		}
 	}
-	tooltip.Tooltip(c, add, tooltip.TooltipProps{Text: "Add project…"})
-	collapse := button.Button(c, button.ButtonProps{Label: collapseTip, Variant: button.ButtonGhost, Size: button.ButtonSm,
-		Children: func() { ui.Icon(c, collapseIcon).Size(14, 14) }}).Width(28).PaddingX(0)
+	tooltip.Tooltip(add, tooltip.TooltipProps{Text: "Add project…"})
+	collapse := button.Button(button.ButtonProps{Label: collapseTip, Variant: button.ButtonGhost, Size: button.ButtonSm,
+		Children: func() { ui.Icon(collapseIcon).Size(14, 14) }}).Width(28).PaddingX(0)
 	if collapse.Clicked() {
 		tr.toggleCollapseAll(!allCollapsed)
 	}
-	tooltip.Tooltip(c, collapse, tooltip.TooltipProps{Text: collapseTip})
+	tooltip.Tooltip(collapse, tooltip.TooltipProps{Text: collapseTip})
 }
 
 // entryMenu builds the right-click menu for a file, subdirectory, or mount
@@ -1254,20 +1276,20 @@ func (tr *Tree) colorMenu(menu *ui.Menu, m projectplugin.Mount) {
 
 // swatches are a project's preset colors in Settings, the current one
 // ringed.
-func (tr *Tree) swatches(c *ui.Context, m projectplugin.Mount) {
-	t := c.Theme()
-	ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
+func (tr *Tree) swatches(m projectplugin.Mount) {
+	ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
 		for _, sw := range projectplugin.Palette {
 			col, _ := aui.ParseColor(sw.Color)
-			b := ui.ButtonBase(c).Key("swatch:"+m.ID+sw.Color).Label(sw.Name).Size(18, 18).Radius(9).
-				Background(col).Cursor(ui.CursorPointer)
-			tooltip.Tooltip(c, b, tooltip.TooltipProps{Text: sw.Name})
+			// TODO(mygo 1.0): .Background(col) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			b := ui.ButtonBase().Key("swatch:"+m.ID+sw.Color).Label(sw.Name).Size(18, 18).Style(s.Radius(9), s.Background(col), s.Cursor(s.CursorPointer))
+			tooltip.Tooltip(b, tooltip.TooltipProps{Text: sw.Name})
 			if m.Color == sw.Color {
-				b.Border(2, t.Text)
+				// TODO(mygo 1.0): .Border is an attribute now: put s.Border(…) in the element's Style, given a signal or a function of the state
+				b.Border(2, s.Palette.Text)
 			}
-			if b.Clicked() {
+			b.OnClick(func() {
 				tr.setColor(m.ID, sw.Color)
-			}
+			})
 		}
 	})
 }

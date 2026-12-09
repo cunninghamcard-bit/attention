@@ -15,6 +15,7 @@ import (
 	"github.com/arcships/rutis/go/rutis"
 	"github.com/cunninghamcard-bit/acard-ui/components/sortabledatatable"
 	"github.com/cunninghamcard-bit/acard-ui/icon"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 
@@ -142,7 +143,7 @@ func New(ctx context.Context, fs fsplugin.FS, nav Navigator, app *appearance.App
 		pv:    newPreviews(ctx, fs, post),
 		fits:  map[fitKey]string{},
 	}
-	ps.md.CodeBlock = func(c *ui.Context, b *markdown.CodeBlockView) { b.Body(c) }
+	ps.md.CodeBlock = func(b *markdown.CodeBlockView) { b.Body() }
 	ps.savedView, ps.savedSort = ps.view, ps.sort
 	return ps
 }
@@ -195,12 +196,12 @@ func (ps *Pages) title(address string) string {
 }
 
 // status is the status line: how many entries the folder has.
-func (ps *Pages) status(c *ui.Context, p tabtypes.Props) {
+func (ps *Pages) status(p tabtypes.Props) {
 	pg, ok := ps.pages[p.Info.ID]
 	if !ok || !pg.listed {
 		return
 	}
-	ui.Text(c, items(len(pg.entries))).FontSize(12).TextColor(c.Theme().TextMuted)
+	ui.Text(items(len(pg.entries))).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 }
 
 // sync reads the view and the sort from the settings when they changed:

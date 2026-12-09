@@ -153,11 +153,11 @@ func TestClosingATabFromItsRowDoesNotPanic(t *testing.T) {
 func panel(t *testing.T, id string, order int, body string, reveals *int) {
 	t.Helper()
 	off := ensureSlots(t).RegisterPanel(slots.Panel{ID: id, Title: id, Icon: icon.Folder.SVG(), Dock: slots.Sidebar, Order: order,
-		View: func(c *ui.Context, p slots.PanelProps) {
+		View: func(p slots.PanelProps) {
 			if reveals != nil {
 				*reveals = p.Reveal
 			}
-			ui.Text(c, body)
+			ui.Text(body)
 		}})
 	t.Cleanup(off)
 }

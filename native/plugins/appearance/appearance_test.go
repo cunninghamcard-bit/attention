@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	acard "github.com/cunninghamcard-bit/acard-ui/tokens"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
@@ -54,12 +55,12 @@ func TestAppearanceSyncAndThemeFiles(t *testing.T) {
 	if a.Icons().Show {
 		t.Fatal("expected file icons hidden")
 	}
-	if got := a.Editor(false).Tokens[editor.TokenKeyword].Color; got != ui.Hex("#a626a4") {
+	if got := a.Editor(false).Tokens[editor.TokenKeyword].Color; got != s.Hex("#a626a4") {
 		t.Fatalf("one_light keyword color = %+v, want base0E #a626a4", got)
 	}
 
 	set.Set(settings.Appearance, "lightTheme", "custom")
-	if got := a.Editor(false).Tokens[editor.TokenKeyword].Color; got != ui.Hex("#aa00bb") {
+	if got := a.Editor(false).Tokens[editor.TokenKeyword].Color; got != s.Hex("#aa00bb") {
 		t.Fatalf("custom keyword color = %+v, want #aa00bb", got)
 	}
 
@@ -71,9 +72,11 @@ func TestSettingsGroupsStayRaised(t *testing.T) {
 	a := New(settings.New(nil, slots.New(nil)), t.TempDir(), func(f func()) { f() })
 	for _, dark := range []bool{false, true} {
 		a.IsDark = func() bool { return dark }
-		tt := ui.NewTester(func(c *ui.Context) {
+		tt := ui.NewTester(func() {
+			c := ui.Current()
 			c.SetTheme(a.UI())
-			ui.Column(c).Fill().Background(a.UI().Background).Padding(16).Children(func() { a.View(c) })
+			// TODO(mygo 1.0): .Background(a.UI().Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(a.UI().Background), s.Padding(16)).Children(func() { a.View() })
 		}, 760, 720)
 		tt.SetDark(dark)
 		tt.Frame()
@@ -95,11 +98,12 @@ func TestBordersDrawInTheAppsBorderColors(t *testing.T) {
 	var b Borders
 	var k aui.Tokens
 	var in, out acard.Tokens
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(a.UI())
-		k = *aui.TokensOf(c)
-		b.View(c, func() { in = *acard.TokensOf(c) })
-		out = *acard.TokensOf(c)
+		k = *aui.TokensOf()
+		b.View(func() { in = *acard.TokensOf() })
+		out = *acard.TokensOf()
 	}, 200, 200)
 	tt.Frame()
 	if in.Border != k.Border || in.BorderStrong != k.BorderStrong {

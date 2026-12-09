@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/cunninghamcard-bit/acard-ui/tokens"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -18,55 +19,46 @@ const (
 	captionSize   float32 = 11
 )
 
-// faceKey restarts a face's easing when the palette changes, so a theme
-// switch does not fade text across two palettes.
-type faceKey struct {
-	key              any
-	background, text ui.Color
+// Face returns the color to apply to an element.
+func Face(_ ui.Element, _ any, to style.Color) style.Color {
+	return to
 }
 
-// Face is the color el shows, eased toward to unless motion is reduced
-// (CrychicUI's AnimateColor transitions, without the press scale).
-func Face(c *ui.Context, el ui.Element, key any, to ui.Color) ui.Color {
-	if reduced(c) {
-		return to
+// Arrive eases e from a pose to rest on mount.
+func Arrive(e ui.Element, from style.Transform, delay time.Duration) ui.Element {
+	if reduced() {
+		return e
 	}
-	t := c.Theme()
-	return el.AnimateColor(faceKey{key, t.Background, t.Text}, to, ui.Snappy)
-}
-
-// Arrive eases e from a pose to rest on its first build (port of
-// CrychicUI's kit.Arrive).
-func Arrive(e ui.Element, from ui.Pose, delay time.Duration) ui.Element {
-	p := e.Keyframes("aui.arrive", []ui.Keyframe{{Value: 1}, {At: 160 * time.Millisecond, Value: 0, Ease: ui.EaseOut}},
+	p := ui.Keyframes([]ui.Keyframe{{Value: 1}, {At: 160 * time.Millisecond, Value: 0, Ease: ui.EaseOut}},
 		ui.KeyframeOptions{Delay: delay})
 	s := cmp.Or(from.Scale, 1)
-	k := 1 + (s-1)*p
-	return e.Translate(from.X*p, from.Y*p).Scale(k, k).Opacity(1 - from.Fade*p)
+	return e.Style(
+		style.X(func() float32 { return from.X * p.Get() }),
+		style.Y(func() float32 { return from.Y * p.Get() }),
+		style.Scale(func() float32 { return 1 + (s-1)*p.Get() }),
+		style.Opacity(func() float32 { return 1 - p.Get() }),
+	)
 }
 
-// Card styles el as a content card: the page color over the window's
-// tint, rounded, with a soft drop and, in a dark theme, a faint edge.
-func Card(c *ui.Context, el ui.Element) ui.Element {
-	t, k := c.Theme(), TokensOf(c)
-	k.CardShadow.On(el.Radius(t.Radius).Clip().Background(k.BgPage))
+// Card styles el as a content card.
+func Card(el ui.Element) ui.Element {
+	c := ui.Current()
+	t, k := c.Theme(), TokensOf()
+	el.Style(style.Radius(t.Radius), style.Overflow(style.Clip), style.Background(k.BgPage))
+	k.CardShadow.On(el)
 	if t.Dark {
-		el.Border(1, k.CardBorder)
+		el.Style(style.BorderWidth(1), style.BorderColor(k.CardBorder))
 	}
 	return el
 }
 
-func reduced(c *ui.Context) bool { return c.Preferences().ReduceMotion }
+func reduced() bool { c := ui.Current(); return c.Preferences().ReduceMotion }
 
-// EmptyPane says a dock's pane or a section has nothing to show in it: one
-// muted line in the middle of the room its content would take, as the TS
-// app's .empty-state draws it (apps/web/styles/workspace/empty-state.css).
-// Arc's empty state is a page's — its padding and its mark do not fit a
-// section of a dock, where they leave a void above the copy.
-func EmptyPane(c *ui.Context, text string) {
-	tok := tokens.TokensOf(c)
-	ui.Column(c).Fill().Center().Children(func() {
-		ui.Text(c, text).FontSize(tok.TextSm).TextColor(tok.TextSecondary)
+// EmptyPane draws a centered muted placeholder line.
+func EmptyPane(text string) {
+	tok := tokens.TokensOf()
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+		ui.Text(text).Style(style.FontSize(tok.TextSm), style.TextColor(tok.TextSecondary))
 	})
 }
 
@@ -75,14 +67,18 @@ func controlRadius(t *ui.Theme) float32 { return max(t.Radius-2, 0) }
 // ring is the edge of a focused field.
 func ring(e ui.Element, k *Tokens, focused bool) ui.Element {
 	if focused {
-		return e.Border(2, k.BorderFocus)
+		return e.Style(style.BorderWidth(2), style.BorderColor(k.BorderFocus))
 	}
-	return e.BorderWidth(0)
+	return e.Style(style.BorderWidth(0))
 }
 
 func shadow(el ui.Element, shadows []tokens.Shadow) ui.Element {
-	for _, s := range shadows {
-		el = el.Shadow(s.X, s.Y, s.Blur, s.Spread, s.Color)
+	if len(shadows) == 0 {
+		return el
 	}
-	return el
+	bs := make([]style.BoxShadow, len(shadows))
+	for i, s := range shadows {
+		bs[i] = style.BoxShadow{X: s.X, Y: s.Y, Blur: s.Blur, Spread: s.Spread, Color: s.Color}
+	}
+	return el.Style(style.Shadow(bs[0], bs[1:]...))
 }

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/cunninghamcard-bit/acard-ui/tokens"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/cunninghamcard-bit/attention/native/plugins/actions"
@@ -34,13 +35,14 @@ func TestTocDrawsItsLineWithoutAnotherEvent(t *testing.T) {
 	info := tabtypes.Info{ID: 1, Kind: markdownui.Kind, Path: "/n/a.md", Version: 1}
 	idx := indexplugin.Index{Headings: func(context.Context, string) ([]indexplugin.Heading, error) { return nil, nil }}
 	p := &Pane{ctx: t.Context(), post: post, ws: activeTab{info}, idx: idx, reading: v.Reading}
-	var accent ui.Color
-	tt := ui.NewTester(func(c *ui.Context) {
+	var accent s.Color
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(app.UI())
-		accent = tokens.TokensOf(c).Accent
-		ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() {
-			ui.Column(c).Grow(1).Children(func() { typ.Body(c, tabtypes.Props{Info: info}) })
-			ui.Column(c).Width(280).Shrink(0).Children(func() { p.view(c, slots.PanelProps{}) })
+		accent = tokens.TokensOf().Accent
+		ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch)).Children(func() {
+			ui.Column().Style(s.Grow(1)).Children(func() { typ.Body(tabtypes.Props{Info: info}) })
+			ui.Column().Style(s.Width(280), s.NoShrink(true)).Children(func() { p.view(slots.PanelProps{}) })
 		})
 	}, 900, 600)
 	tt.Frame()
@@ -65,7 +67,7 @@ type activeTab struct{ info tabtypes.Info }
 func (a activeTab) ActiveTab() (tabtypes.Info, bool) { return a.info, true }
 func (a activeTab) Open(string, *tabtypes.Nav, bool) {}
 
-func inked(tt *ui.Tester, r ui.Rect, ink ui.Color) bool {
+func inked(tt *ui.Tester, r ui.Rect, ink s.Color) bool {
 	pic := tt.Image()
 	scale := float32(pic.Bounds().Dx()) / 900
 	for y := int(r.Y * scale); y < int((r.Y+r.H)*scale); y++ {

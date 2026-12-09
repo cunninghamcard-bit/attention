@@ -7,6 +7,7 @@ import (
 
 	"github.com/arcships/rutis/go/rutis"
 	"github.com/cunninghamcard-bit/acard-ui/components/toaststack"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/cunninghamcard-bit/attention/native/plugins/shell"
@@ -116,13 +117,13 @@ func (s *Service) run(fn func()) {
 	fn()
 }
 
-func (s *Service) view(c *ui.Context) {
+func (s *Service) view() {
 	if s.store.Count() == 0 {
 		return
 	}
-	ui.Box(c).Key("notice:overlay").Absolute().Left(0).Top(0).Fill().PassThrough().Children(func() {
-		toaststack.ToastStack(c.Key("notice:stack"), s.store, toaststack.ToastStackProps{
+	ui.Box().Key("notice:overlay").Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Width(style.Fill), style.Height(style.Fill)).PassThrough(true).Children(func() {
+		toaststack.ToastStack(s.store, toaststack.ToastStackProps{
 			Position: toaststack.ToastStackBottomRight,
-		}).Fill().PassThrough()
+		}).Key("notice:stack").Style(style.Width(style.Fill), style.Height(style.Fill)).PassThrough(true)
 	})
 }

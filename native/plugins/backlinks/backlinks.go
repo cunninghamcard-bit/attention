@@ -23,6 +23,7 @@ import (
 	"github.com/cunninghamcard-bit/acard-ui/components/popover"
 	"github.com/cunninghamcard-bit/acard-ui/components/skeleton"
 	"github.com/cunninghamcard-bit/acard-ui/icon"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/cunninghamcard-bit/attention/native/plugins/actions"
@@ -264,53 +265,57 @@ func (p *Pane) mentionCount() int {
 	return n
 }
 
-func (p *Pane) view(c *ui.Context, _ slots.PanelProps) {
+func (p *Pane) view(_ slots.PanelProps) {
 	p.sync()
-	t := c.Theme()
-	ui.Column(c).Fill().Children(func() {
+
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if p.want == "" {
-			ui.Text(c, "No active file").TextColor(t.TextMuted).Padding(12)
+			ui.Text("No active file").Style(s.TextColor(s.Palette.TextMuted), s.Padding(12))
 			return
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if p.err != "" {
-			ui.Text(c, p.err).FontSize(12).TextColor(t.Danger).Padding(4, 12)
+			ui.Text(p.err).Style(s.FontSize(12), s.TextColor(s.Palette.Danger), s.Padding(4, 12))
 			return
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if p.loading {
-			ui.Box(c).Padding(10, 12).Children(func() {
-				skeleton.Skeleton(c, skeleton.SkeletonProps{Label: "Loading the backlinks", Lines: 4})
+			ui.Box().Style(s.Padding(10, 12)).Children(func() {
+				skeleton.Skeleton(skeleton.SkeletonProps{Label: "Loading the backlinks", Lines: 4})
 			})
 			return
 		}
 		if len(p.results) == 0 {
-			aui.EmptyPane(c, "No backlinks")
+			aui.EmptyPane("No backlinks")
 			return
 		}
 		n := p.mentionCount()
-		ui.Text(c, fmt.Sprintf("Linked mentions %d", n)).FontSize(12).TextColor(t.TextMuted).Padding(4, 12)
+		ui.Textf("Linked mentions %d", n).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.Padding(4, 12))
 		rows := p.flatten()
-		ui.List(c, nil, len(rows), func(i int) {
+		ui.List(nil, len(rows), func(i int) {
 			r := rows[i]
 			b := r.src
 			if r.mention < 0 {
-				p.fileRow(c, b)
+				p.fileRow(b)
 				return
 			}
 			m := &b.Mentions[r.mention]
-			item := aui.SideRow(c, aui.SideRowProps{Key: fmt.Sprintf("m:%s%s:%d", b.Path, b.URL, r.mention), Depth: 2})
+			item := aui.SideRow(aui.SideRowProps{Key: fmt.Sprintf("m:%s%s:%d", b.Path, b.URL, r.mention), Depth: 2})
 			if item.Clicked() {
 				p.open(b, m)
 			}
 			item.Children(func() {
-				highlighted(c, m)
+				highlighted(m)
 			})
-		}).Grow(1).FillWidth().PaddingY(4)
+		}).Style(s.Grow(1), s.Width(s.Fill), s.Padding(4, 0, 4, 0))
 	})
 }
 
-func (p *Pane) fileRow(c *ui.Context, b *indexplugin.Backlink) {
+func (p *Pane) fileRow(b *indexplugin.Backlink) {
+	c := ui.Current()
 	t := c.Theme()
-	item := aui.SideRow(c, aui.SideRowProps{Key: "f:" + b.Path + b.URL, Depth: 0})
+	item := aui.SideRow(aui.SideRowProps{Key: "f:" + b.Path + b.URL, Depth: 0})
 	if item.Clicked() {
 		var first *indexplugin.Mention
 		if len(b.Mentions) > 0 {
@@ -319,30 +324,33 @@ func (p *Pane) fileRow(c *ui.Context, b *indexplugin.Backlink) {
 		p.open(b, first)
 	}
 	bCopy := b
-	hovercard.HoverCard(c, item, hovercard.HoverCardProps{
+	hovercard.HoverCard(item, hovercard.HoverCardProps{
 		Side:  popover.PopoverBottom,
 		Align: popover.PopoverEnd,
 		Content: func() {
-			p.previewCard(c, bCopy)
+			p.previewCard(bCopy)
 		},
 	})
 	item.Children(func() {
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if len(b.Mentions) > 0 {
-			if aui.Disclosure(c, !p.collapsed[b.Path+b.URL], 14).Clicked() {
+			if aui.Disclosure(!p.collapsed[b.Path+b.URL], 14).Clicked() {
 				p.collapsed[b.Path+b.URL] = !p.collapsed[b.Path+b.URL]
 				p.dirty = true
 			}
 		} else {
-			ui.Box(c).Width(14).Shrink(0)
+			ui.Box().Style(s.Width(14), s.NoShrink(true))
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if b.URL != "" {
-			ui.Icon(c, icon.Globe.SVG()).Size(14, 14).TextColor(t.TextMuted).Shrink(0)
+			ui.Icon(icon.Globe.SVG()).Size(14, 14).Style(s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
 		} else {
-			p.app.Icons().Render(c, b.Display, false, false, t.Dark, 15)
+			p.app.Icons().Render(b.Display, false, false, t.Dark, 15)
 		}
-		ui.Text(c, b.Display).FontSize(13).SingleLine().Ellipsis("…").Shrink(1)
+		ui.Text(b.Display).Style(s.FontSize(13), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1))
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if len(b.Mentions) > 0 {
-			ui.Text(c, strconv.Itoa(len(b.Mentions))).FontSize(11).TextColor(t.TextMuted).Shrink(0)
+			ui.Text(strconv.Itoa(len(b.Mentions))).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
 		}
 	})
 }
@@ -367,39 +375,44 @@ func (p *Pane) open(b *indexplugin.Backlink, m *indexplugin.Mention) {
 }
 
 // previewCard renders a hovercard PagePreview for a backlinked note or URL.
-func (p *Pane) previewCard(c *ui.Context, b *indexplugin.Backlink) {
+func (p *Pane) previewCard(b *indexplugin.Backlink) {
+	c := ui.Current()
 	t := c.Theme()
-	ui.Column(c).Width(previewCardWidth).Gap(6).Children(func() {
-		ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
+	ui.Column().Style(s.Width(previewCardWidth), s.Gap(6)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center)).Children(func() {
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if b.URL != "" {
-				ui.Icon(c, icon.Globe.SVG()).Size(14, 14).TextColor(t.TextMuted).Shrink(0)
+				ui.Icon(icon.Globe.SVG()).Size(14, 14).Style(s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
 			} else {
-				p.app.Icons().Render(c, b.Display, false, false, t.Dark, 15)
+				p.app.Icons().Render(b.Display, false, false, t.Dark, 15)
 			}
-			ui.Text(c, b.Display).FontSize(13).FontWeight(600).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+			ui.Text(b.Display).Style(s.FontSize(13), s.FontWeight(600), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0))
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if len(b.Mentions) > 0 {
-				ui.Text(c, fmt.Sprintf("%d", len(b.Mentions))).FontSize(11).TextColor(t.TextMuted).Shrink(0)
+				ui.Textf("%d", len(b.Mentions)).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
 			}
 		})
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if b.URL != "" {
-			ui.Text(c, b.URL).FontSize(11).TextColor(t.TextMuted).SingleLine().Ellipsis("…")
+			ui.Text(b.URL).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.Ellipsis("…"))
 			return
 		}
 		entry := p.ensurePreview(b.Path)
+		// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		switch {
 		case entry.loading:
-			ui.Box(c).Padding(4, 0).Children(func() {
-				skeleton.Skeleton(c, skeleton.SkeletonProps{Label: "Loading the preview", Lines: 2})
+			ui.Box().Style(s.Padding(4, 0)).Children(func() {
+				skeleton.Skeleton(skeleton.SkeletonProps{Label: "Loading the preview", Lines: 2})
 			})
 		case entry.err != "":
-			ui.Text(c, entry.err).FontSize(12).TextColor(t.Danger)
+			ui.Text(entry.err).Style(s.FontSize(12), s.TextColor(s.Palette.Danger))
 		case entry.snippet == "":
-			ui.Text(c, "Empty file").FontSize(12).TextColor(t.TextMuted)
+			ui.Text("Empty file").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 		default:
 			// The preview is the card's content, not its furniture: the
 			// primary foreground on its own leading, so a note's first lines
 			// are read rather than skipped over as a caption.
-			ui.Text(c, entry.snippet).FontSize(12).TextColor(t.Text).LineHeight(1.55)
+			ui.Text(entry.snippet).Style(s.FontSize(12), s.TextColor(s.Palette.Text), s.LineHeight(1.55))
 		}
 	})
 }
@@ -481,8 +494,7 @@ func formatPreviewSnippet(text string, maxLines, maxChars int) string {
 // a long line past the row's edge; here the row shows a window centred on
 // the match, marked with an ellipsis at whichever end was cut, so the
 // link is in view and the text balancing it is on both sides.
-func highlighted(c *ui.Context, m *indexplugin.Mention) {
-	t := c.Theme()
+func highlighted(m *indexplugin.Mention) {
 	text := m.Text
 	from := min(max(0, m.Col), len(text))
 	to := min(from+max(0, m.Len), len(text))
@@ -491,21 +503,21 @@ func highlighted(c *ui.Context, m *indexplugin.Mention) {
 	// so every slice below stays inside the window.
 	from, to = max(from, start), min(to, end)
 
-	spans := []ui.Span{{Text: strconv.Itoa(m.Line+1) + ": ", Color: t.TextMuted}}
+	spans := []ui.Span{{Text: strconv.Itoa(m.Line+1) + ": ", Style: s.TextColor(s.Palette.TextMuted)}}
 	if start > 0 {
 		spans = append(spans, ui.Span{Text: "…"})
 	}
 	if from > start {
 		spans = append(spans, ui.Span{Text: text[start:from]})
 	}
-	spans = append(spans, ui.Span{Text: text[from:to], Background: t.Selection})
+	spans = append(spans, ui.Span{Text: text[from:to], Style: s.Background(s.Palette.Selection)})
 	if to < end {
 		spans = append(spans, ui.Span{Text: text[to:end]})
 	}
 	if end < len(text) {
 		spans = append(spans, ui.Span{Text: "…"})
 	}
-	ui.RichText(c, spans...).FontSize(12).Font(appearance.MonoFont).SingleLine().Ellipsis("…").Shrink(1)
+	ui.Spans(spans).Style(s.FontSize(12), s.Font(appearance.MonoFont), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1))
 }
 
 // mentionWindowOf is the byte range of text that highlighted shows: width

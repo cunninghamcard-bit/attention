@@ -14,6 +14,7 @@ import (
 	"github.com/cunninghamcard-bit/acard-ui/components/button"
 	"github.com/cunninghamcard-bit/acard-ui/components/tooltip"
 	"github.com/cunninghamcard-bit/acard-ui/icon"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/cunninghamcard-bit/attention/native/internal/paths"
@@ -240,15 +241,16 @@ func (l *Layout) ShownPanel(d slots.Dock) string {
 
 // LeftHeaderSpace is the room a header at the window's top-left leaves
 // for the window controls.
-func (l *Layout) LeftHeaderSpace(c *ui.Context) float32 {
-	if left := c.TitleBar().Left; left > 0 {
+func (l *Layout) LeftHeaderSpace() float32 {
+	c := ui.Current()
+	if left := c.TitleBar().Get().Left; left > 0 {
 		return max(left, 80)
 	}
 	return 0
 }
 
 // ToggleButton draws the sidebar's or the context column's toggle.
-func (l *Layout) ToggleButton(c *ui.Context, d slots.Dock) ui.Element {
+func (l *Layout) ToggleButton(d slots.Dock) ui.Element {
 	glyph := auiicon.Must("panel-left")
 	if d == slots.Context {
 		glyph = auiicon.Must("panel-right")
@@ -257,35 +259,38 @@ func (l *Layout) ToggleButton(c *ui.Context, d slots.Dock) ui.Element {
 	if l.Open(d) {
 		tip = "Collapse"
 	}
-	b := button.Button(c, button.ButtonProps{Label: tip, Variant: button.ButtonGhost, Size: button.ButtonSm,
-		Children: func() { ui.Icon(c, glyph).Size(14, 14) }}).Size(24, 24).MinHeight(24).PaddingX(0)
-	if b.Clicked() {
+	b := button.Button(button.ButtonProps{
+		Label: tip, Variant: button.ButtonGhost, Size: button.ButtonSm, Height: 24,
+		Children: func() { ui.Icon(glyph).Style(style.Width(14), style.Height(14)) },
+	}).Style(style.Width(24), style.PaddingX(0)).OnClick(func() {
 		l.Toggle(d)
-	}
-	tooltip.Tooltip(c, b, tooltip.TooltipProps{Text: tip})
+	})
+	tooltip.Tooltip(b, tooltip.TooltipProps{Text: tip})
 	return b
 }
 
 // View is the window's root.
-func (l *Layout) View(c *ui.Context) {
+func (l *Layout) View() {
+	c := ui.Current()
 	base := l.app.UI()
 	c.SetTheme(base)
 	overlays := l.slots.Overlays()
 	for _, o := range overlays {
 		if o.Order < 0 {
 			l.restore(o.ID, o.Restore)
-			o.View(c)
+			o.View()
 		}
 	}
-	ui.Row(c).Fill().AlignItems(ui.Stretch).Background(aui.TokensFor(base).BgWindow).Children(func() {
+	// TODO(mygo 1.0): .Background(aui.TokensFor(base).BgWindow) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Stretch), style.Background(aui.TokensFor(base).BgWindow)).Children(func() {
 		if l.leftOpen {
-			l.sidebar(c)
+			l.sidebar()
 		}
-		l.card(c)
+		l.card()
 		if l.rightOpen {
-			l.context(c)
+			l.context()
 		}
-		l.toggles(c)
+		l.toggles()
 	})
 	for _, src := range l.slots.PaletteSources() {
 		l.restore(src.ID, src.Restore)
@@ -293,7 +298,7 @@ func (l *Layout) View(c *ui.Context) {
 	for _, o := range overlays {
 		if o.Order >= 0 {
 			l.restore(o.ID, o.Restore)
-			o.View(c)
+			o.View()
 		}
 	}
 	if l.leftWidth != l.seenLeft {
@@ -304,21 +309,25 @@ func (l *Layout) View(c *ui.Context) {
 
 // toggles are the two toggles at the window's top corners, where they
 // stay whether their column is open or not, so a click never moves them.
-func (l *Layout) toggles(c *ui.Context) {
+func (l *Layout) toggles() {
 	top := float32(headerHeight-toggleSize) / 2
-	l.ToggleButton(c, slots.Sidebar).Absolute().Top(top).Left(l.toggleLeft(c))
-	l.ToggleButton(c, slots.Context).Absolute().Top(top).Right(l.toggleRight(c))
+	// TODO(mygo 1.0): .Left(l.toggleLeft()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	l.ToggleButton(slots.Sidebar).Style(style.Position(style.Absolute), style.Top(top), style.Left(l.toggleLeft()))
+	// TODO(mygo 1.0): .Right(l.toggleRight()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Right(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	l.ToggleButton(slots.Context).Style(style.Position(style.Absolute), style.Top(top), style.Right(l.toggleRight()))
 }
 
 // toggleLeft is the sidebar toggle's left edge: past the window controls.
-func (l *Layout) toggleLeft(c *ui.Context) float32 {
-	return max(l.LeftHeaderSpace(c), c.Theme().Spacing)
+func (l *Layout) toggleLeft() float32 {
+	c := ui.Current()
+	return max(l.LeftHeaderSpace(), c.Theme().Spacing)
 }
 
 // toggleRight is the context toggle's right edge: inside the window
 // controls on the right, where a system has them.
-func (l *Layout) toggleRight(c *ui.Context) float32 {
-	return c.Theme().Spacing + c.TitleBar().Right
+func (l *Layout) toggleRight() float32 {
+	c := ui.Current()
+	return c.Theme().Spacing + c.TitleBar().Get().Right
 }
 
 func (l *Layout) changed() {
@@ -343,7 +352,8 @@ func (l *Layout) restore(id string, fn func(json.RawMessage)) {
 // card is the content area, inset from the window's tint: the center
 // draws its cards in it (aui.Card), below a band level with the columns'
 // headers that holds the nav buttons while the sidebar is closed.
-func (l *Layout) card(c *ui.Context) {
+func (l *Layout) card() {
+	c := ui.Current()
 	t := c.Theme()
 	gap := t.Spacing
 	left, right := gap, gap
@@ -353,21 +363,21 @@ func (l *Layout) card(c *ui.Context) {
 	if l.rightOpen {
 		right = gap / 2
 	}
-	ui.Column(c).Grow(1).MinWidth(0).MinHeight(0).Children(func() {
-		band := ui.Row(c).Height(headerHeight).Shrink(0).FillWidth().Gap(2).AlignItems(ui.Center).DragWindow()
+	ui.Column().Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0)).Children(func() {
+		band := ui.Row().Style(style.Height(headerHeight), style.NoShrink(true), style.Width(style.Fill), style.Gap(2), style.Align(style.Center)).DragWindow()
 		if !l.leftOpen {
-			band.Padding(0, 0, 0, l.toggleLeft(c)+toggleSize+2)
+			band.Style(style.Padding(0, 0, 0, l.toggleLeft()+toggleSize+2))
 		}
 		band.Children(func() {
 			if nav := l.slots.Chrome().Nav; nav != nil && !l.leftOpen {
-				nav(c)
+				nav()
 			}
 		})
-		ui.Column(c).Grow(1).MinWidth(0).MinHeight(0).Margin(0, right, gap, left).Children(func() {
+		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0), style.Margin(0, right, gap, left)).Children(func() {
 			if view := l.slots.Center(); view != nil {
-				view(c)
+				view()
 			}
-			l.statusBar(c)
+			l.statusBar()
 		})
 	})
 }
@@ -375,76 +385,94 @@ func (l *Layout) card(c *ui.Context) {
 // statusBar is the center pane's footer: the active tab's status items in
 // one compact row under the editor's card, its line above it, hard against
 // the right where a status line is read.
-func (l *Layout) statusBar(c *ui.Context) {
+func (l *Layout) statusBar() {
 	status := l.slots.Chrome().Status
 	if status == nil {
 		return
 	}
-	ui.Row(c).Height(statusHeight).Shrink(0).FillWidth().PaddingX(10).Gap(8).
-		AlignItems(ui.Center).BorderWidth(1, 0, 0, 0).BorderColor(aui.TokensOf(c).BorderSubtle).Children(func() {
-		ui.Box(c).Grow(1)
-		status(c)
+	// TODO(mygo 1.0): .BorderColor(aui.TokensOf().BorderSubtle) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Row().Style(style.Height(statusHeight), style.NoShrink(true), style.Width(style.Fill), style.Padding(0, 10, 0, 10), style.Gap(8), style.Align(style.Center), style.BorderColor(aui.TokensOf().BorderSubtle), style.BorderWidth(1, 0, 0, 0)).Children(func() {
+		ui.Box().Style(style.Grow(1))
+		status()
 	})
 }
 
 // sidebar is the left column: window controls and its toggle, the shown
 // panel, and the footer that picks the panel. Its edge resizes it with no
 // line drawn, which mygo's Split always draws.
-func (l *Layout) sidebar(c *ui.Context) {
+func (l *Layout) sidebar() {
+	c := ui.Current()
 	t := c.Theme()
 	panels := l.slots.Panels(slots.Sidebar)
 	shown := shownPanel(panels, l.leftPanel)
-	ui.Column(c).Width(l.leftWidth).Shrink(0).FillHeight().Padding(0, t.Spacing/2, t.Spacing, t.Spacing).Children(func() {
-		edge := ui.Box(c).Key("sidebar:edge").Absolute().Top(0).Bottom(0).Right(-6).Width(8).Cursor(ui.CursorResizeEW)
-		if dx, _, held := edge.Dragged(); held && dx != 0 {
-			l.leftWidth = min(max(l.leftWidth+dx, 180), 480)
-		}
-		head := l.slots.Chrome()
-		ui.Row(c).Height(headerHeight).Shrink(0).FillWidth().Padding(0, 4, 0, l.toggleLeft(c)+toggleSize+2-t.Spacing).Gap(2).
-			AlignItems(ui.Center).DragWindow().Children(func() {
-			if head.Nav != nil {
-				head.Nav(c)
+	// TODO(mygo 1.0): .Width(l.leftWidth) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Column().Style(style.Width(l.leftWidth), style.NoShrink(true), style.Height(style.Fill), style.Padding(0, t.Spacing/2, t.Spacing, t.Spacing)).Children(func() {
+		edge := ui.Box().Key("sidebar:edge").Style(style.Position(style.Absolute), style.Top(0), style.Bottom(0), style.Right(-6), style.Width(8), style.Cursor(style.CursorResizeEW))
+		var dragStartX, dragStartW float32
+		var dragging bool
+		edge.OnPointer(func(ev ui.PointerEvent) {
+			switch ev.Kind {
+			case ui.PointerPress:
+				dragging = true
+				dragStartX = ev.Window.X
+				dragStartW = l.leftWidth
+			case ui.PointerMove:
+				if dragging {
+					l.leftWidth = min(max(dragStartW+(ev.Window.X-dragStartX), 180), 480)
+				}
+			case ui.PointerRelease, ui.PointerCancel:
+				dragging = false
 			}
 		})
+		head := l.slots.Chrome()
+		// TODO(mygo 1.0): .Padding(l.toggleLeft() + toggleSize + 2 - t.Spacing) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Row().Style(style.Height(headerHeight), style.NoShrink(true), style.Width(style.Fill), style.Padding(0, 4, 0, l.toggleLeft()+toggleSize+2-t.Spacing), style.Gap(2), style.Align(style.Center)).DragWindow().Children(func() {
+			if head.Nav != nil {
+				head.Nav()
+			}
+		})
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if head.Bar != nil {
-			ui.Row(c).Shrink(0).FillWidth().Padding(0, 4, 8, 0).Children(func() { head.Bar(c) })
+			ui.Row().Style(style.NoShrink(true), style.Width(style.Fill), style.Padding(0, 4, 8, 0)).Children(func() { head.Bar() })
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if shown == nil {
-			ui.Box(c).Grow(1)
+			ui.Box().Style(style.Grow(1))
 		} else {
 			l.restore(shown.ID, shown.Restore)
-			ui.Column(c).Key("sidebar:" + shown.ID).Grow(1).FillWidth().MinHeight(0).Children(func() {
-				shown.View(c, slots.PanelProps{Reveal: l.reveals[shown.ID]})
+			ui.Column().Key("sidebar:"+shown.ID).Style(style.Grow(1), style.Width(style.Fill), style.MinHeight(0)).Children(func() {
+				shown.View(slots.PanelProps{Reveal: l.reveals[shown.ID]})
 			})
 		}
-		ui.Row(c).Height(36).Shrink(0).FillWidth().Gap(2).AlignItems(ui.Center).Children(func() {
-			settings := button.Button(c, button.ButtonProps{Label: "Settings", Variant: button.ButtonGhost, Size: button.ButtonSm,
-				Children: func() { ui.Icon(c, icon.Settings.SVG()).Size(14, 14) }}).Width(28).PaddingX(0)
-			if settings.Clicked() {
+		ui.Row().Style(style.Height(36), style.NoShrink(true), style.Width(style.Fill), style.Gap(2), style.Align(style.Center)).Children(func() {
+			settingsBtn := button.Button(button.ButtonProps{
+				Label: "Settings", Variant: button.ButtonGhost, Size: button.ButtonSm,
+				Children: func() { ui.Icon(icon.Settings.SVG()).Style(style.Width(14), style.Height(14)) },
+			}).Style(style.Width(28), style.PaddingX(0)).OnClick(func() {
 				l.openSettings()
-			}
-			tooltip.Tooltip(c, settings, tooltip.TooltipProps{Text: "Settings"})
-			ui.Box(c).Grow(1)
+			})
+			tooltip.Tooltip(settingsBtn, tooltip.TooltipProps{Text: "Settings"})
+			ui.Box().Style(style.Grow(1))
 			for i := range panels {
 				p := panels[i]
 				active := shown != nil && shown.ID == p.ID
-				color := t.TextMuted
+				color := style.Palette.TextMuted
 				if active {
-					color = t.Text
+					color = style.Palette.Text
 				}
-				btn := button.Button(c, button.ButtonProps{Label: p.Title, Variant: button.ButtonGhost, Size: button.ButtonSm,
-					Children: func() { ui.Icon(c, p.Icon).Size(14, 14).TextColor(color) }}).Width(28).PaddingX(0).
-					Checked(active)
-				if btn.Clicked() {
+				btn := button.Button(button.ButtonProps{
+					Label: p.Title, Variant: button.ButtonGhost, Size: button.ButtonSm,
+					Children: func() { ui.Icon(p.Icon).Style(style.Width(14), style.Height(14), style.TextColor(color)) },
+				}).Style(style.Width(28), style.PaddingX(0)).Checked(active).OnClick(func() {
 					l.RevealPanel(p.ID)
-				}
-				tooltip.Tooltip(c, btn, tooltip.TooltipProps{Text: p.Title})
+				})
+				tooltip.Tooltip(btn, tooltip.TooltipProps{Text: p.Title})
 				if active {
-					btn.Background(aui.TokensOf(c).FillSelected)
+					btn.Style(style.Background(aui.TokensOf().FillSelected))
 				}
 			}
 			if l.notice != "" {
-				tooltip.Tooltip(c, ui.Icon(c, icon.TriangleAlert.SVG()).Size(12, 12).TextColor(t.Warning), tooltip.TooltipProps{Text: l.notice})
+				tooltip.Tooltip(ui.Icon(icon.TriangleAlert.SVG()).Style(style.Width(12), style.Height(12), style.TextColor(style.Palette.Warning)), tooltip.TooltipProps{Text: l.notice})
 			}
 		})
 	})
@@ -452,53 +480,54 @@ func (l *Layout) sidebar(c *ui.Context) {
 
 // context is the right column: every context panel as a section that
 // folds, in one card.
-func (l *Layout) context(c *ui.Context) {
+func (l *Layout) context() {
+	c := ui.Current()
 	t := c.Theme()
 	panels := l.slots.Panels(slots.Context)
-	ui.Column(c).Width(l.rightWidth).Shrink(0).FillHeight().Padding(0, t.Spacing, t.Spacing, t.Spacing/2).Children(func() {
-		ui.Row(c).Height(headerHeight).Shrink(0).FillWidth().DragWindow()
-		aui.Card(c, ui.Column(c).Grow(1).FillWidth().MinHeight(0).Dividers(1, aui.TokensOf(c).BorderSubtle)).Children(func() {
+	// TODO(mygo 1.0): .Width(l.rightWidth) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Column().Style(style.Width(l.rightWidth), style.NoShrink(true), style.Height(style.Fill), style.Padding(0, t.Spacing, t.Spacing, t.Spacing/2)).Children(func() {
+		ui.Row().Style(style.Height(headerHeight), style.NoShrink(true), style.Width(style.Fill)).DragWindow()
+		aui.Card(ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.MinHeight(0)).Dividers(style.Rule{Width: 1, Color: aui.TokensOf().BorderSubtle})).Children(func() {
 			for i := range panels {
-				l.section(c, panels[i])
+				l.section(panels[i])
 			}
 		})
 	})
 }
 
-func (l *Layout) section(c *ui.Context, p slots.Panel) {
+func (l *Layout) section(p slots.Panel) {
 	open := !l.collapsed[p.ID]
-	col := ui.Column(c).Key("context:" + p.ID).FillWidth().MinHeight(0)
+	col := ui.Column().Key("context:"+p.ID).Style(style.Width(style.Fill), style.MinHeight(0))
 	if open {
-		// The tree is the dock's primary panel and takes most of the
-		// column's height; the sections under it share the rest.
-		col.Grow(float32(max(p.Weight, 1)))
+		col.Style(style.Grow(float32(max(p.Weight, 1))))
 	}
 	col.Children(func() {
-		ui.Row(c).Height(32).Shrink(0).FillWidth().Padding(0, 6, 0, 10).AlignItems(ui.Center).Children(func() {
-			head := ui.Row(c).Grow(1).MinWidth(0).FillHeight().Gap(6).AlignItems(ui.Center).
-				Cursor(ui.CursorPointer).Role(ui.RoleButton).Label(p.Title).Checked(open)
+		ui.Row().Style(style.Height(32), style.NoShrink(true), style.Width(style.Fill), style.Padding(0, 6, 0, 10), style.Align(style.Center)).Children(func() {
+			head := ui.Row().Style(style.Grow(1), style.MinWidth(0), style.Height(style.Fill), style.Gap(6), style.Align(style.Center), style.Cursor(style.CursorPointer)).Role(ui.RoleButton).Label(p.Title).Checked(open)
 			head.Children(func() {
-				aui.Disclosure(c, open, 12)
+				aui.Disclosure(open, 12)
 				if p.Heading != nil {
-					p.Heading(c)
+					p.Heading()
 				} else {
-					aui.SectionLabel(c, p.Title)
+					aui.SectionLabel(p.Title)
 				}
 			})
-			if head.Clicked() {
+			// TODO(mygo 1.0): this handler changes l.collapsed[p.ID], which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+			head.OnClick(func() {
 				l.collapsed[p.ID] = open
 				l.changed()
-			}
+			})
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if open && p.Actions != nil {
-				ui.Row(c).Shrink(0).Gap(2).AlignItems(ui.Center).Children(func() { p.Actions(c) })
+				ui.Row().Style(style.NoShrink(true), style.Gap(2), style.Align(style.Center)).Children(func() { p.Actions() })
 			}
 		})
 		if !open {
 			return
 		}
 		l.restore(p.ID, p.Restore)
-		ui.Column(c).Grow(1).FillWidth().MinHeight(0).Children(func() {
-			p.View(c, slots.PanelProps{Reveal: l.reveals[p.ID]})
+		ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.MinHeight(0)).Children(func() {
+			p.View(slots.PanelProps{Reveal: l.reveals[p.ID]})
 		})
 	})
 }

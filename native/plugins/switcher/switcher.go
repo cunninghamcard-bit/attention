@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/arcships/rutis/go/rutis"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/cunninghamcard-bit/attention/native/internal/fuzzy"
@@ -130,10 +131,11 @@ func (s *Switcher) Source() slots.PaletteSource {
 			}
 			return "No matches"
 		},
-		Footer: func(c *ui.Context, _ string) {
+		Footer: func(_ string) {
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if s.listing != nil && s.listing.Truncated {
-				ui.Text(c, "Listing stopped at its limit; narrow the mounts for a complete list.").
-					TextColor(c.Theme().TextMuted).FontSize(11).Padding(4, 8)
+				ui.Text("Listing stopped at its limit; narrow the mounts for a complete list.").
+					Style(style.TextColor(style.Palette.TextMuted), style.FontSize(11), style.Padding(4, 8))
 			}
 		},
 	}

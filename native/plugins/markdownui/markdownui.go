@@ -14,6 +14,7 @@ import (
 	"github.com/cunninghamcard-bit/acard-ui/components/tooltip"
 	"github.com/cunninghamcard-bit/acard-ui/icon"
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 	"github.com/egoist/mygo/ui/markdown/parser"
@@ -84,16 +85,14 @@ type Navigator interface {
 }
 
 // Heading is a heading of a tab's reading view: its text, its level (1 to
-// 6) and a handle on its box.
+// 6) and a reference to its box.
 type Heading struct {
 	Text  string
 	Level int
-	Ref   *ui.Handle
+	Ref   *ui.Element
 }
 
-// Reading is a tab's reading view as the pass being built laid it out: the
-// container that scrolls it, its headings in order, and its source's words
-// as the wordcount command counts them (mdmeta.CountWords).
+// Reading is a tab's reading view as laid out.
 type Reading struct {
 	Scroll   *ui.ScrollState
 	Headings []Heading
@@ -109,31 +108,26 @@ type doc struct {
 	readingPicks []string
 
 	reading bool
-	scroll  ui.ScrollState
+	scroll  *ui.ScrollState
 	heads   []Heading
-	refs    []*ui.Handle
+	refs    []*ui.Element
 	texts   []string
 	words   int
 }
 
-// heading is the reading view's Options.Block: it records block i when it
-// is a heading and leaves the block to the view. mygo hands out no
-// heading's element, so a box laid over the column Options.Block wraps the
-// block in stands for it; per frame that is a column per block and a box
-// per heading.
-func (d *doc) heading(c *ui.Context, pd *parser.Document, i int) bool {
+func (d *doc) heading(pd *parser.Document, i int) bool {
 	b := pd.Block(i)
 	if b.Kind != parser.Heading {
 		return false
 	}
 	k := len(d.heads)
 	if k == len(d.refs) {
-		d.refs = append(d.refs, new(ui.Handle))
+		d.refs = append(d.refs, new(ui.Element))
 	}
 	if k == len(d.texts) {
 		d.texts = append(d.texts, parser.PlainText(pd.Inlines(i)))
 	}
-	ui.Box(c).Absolute().Top(0).Right(0).Bottom(0).Left(0).PassThrough().AccessHidden(true).Bind(d.refs[k])
+	ui.Box().Style(s.Position(s.Absolute), s.Top(0), s.Right(0), s.Bottom(0), s.Left(0)).PassThrough(true).AccessHidden(true).Ref(d.refs[k])
 	d.heads = append(d.heads, Heading{Text: d.texts[k], Level: b.Level, Ref: d.refs[k]})
 	return false
 }
@@ -198,7 +192,7 @@ func (v *Viewer) Reading(id int) (Reading, bool) {
 	if !ok || !d.reading {
 		return Reading{}, false
 	}
-	return Reading{Scroll: &d.scroll, Headings: d.heads, Words: d.words}, true
+	return Reading{Scroll: d.scroll, Headings: d.heads, Words: d.words}, true
 }
 
 // Selected is tab id's selected text ("" for none).
@@ -257,51 +251,56 @@ func (v *Viewer) doc(p tabtypes.Props) *doc {
 	return d
 }
 
-func (v *Viewer) body(c *ui.Context, p tabtypes.Props) {
+func (v *Viewer) body(p tabtypes.Props) {
+	c := ui.Current()
 	d := v.doc(p)
 	v.l.Sync(&d.Doc, p)
 	d.reading = false
-	if d.Placeholder(c) {
+	if d.Placeholder() {
 		return
 	}
 	if !d.source {
 		d.reading = true
+		if d.scroll == nil {
+			d.scroll = ui.NewScrollState()
+		}
 		d.md.Theme = v.app.Markdown(c.Theme().Dark)
-		ui.Scroll(c).Key(fmt.Sprintf("md-%d", p.Info.ID)).TrackScroll(&d.scroll).Grow(1).Fill().Children(func() {
-			ui.Column(c).PaddingX(48).PaddingY(32).MaxWidth(860).FillWidth().Children(func() {
+		ui.ScrollView().Key(fmt.Sprintf("md-%d", p.Info.ID)).TrackScroll(d.scroll).Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			ui.Column().Style(s.Padding(32, 48, 32, 48), s.MaxWidth(860), s.Width(s.Fill)).Children(func() {
 				if raw := d.Ed.Buffer.String(); raw != d.raw || d.view == "" && raw != "" {
 					d.raw, d.view = raw, rewrite(raw)
 					d.texts, d.words = d.texts[:0], mdmeta.CountWords(mdmeta.StripFrontmatter(raw)).Words
 				}
 				d.heads = d.heads[:0]
-				d.readingPicks = picks(markdown.View(c, d.view, &d.md))
+				d.readingPicks = picks(markdown.View(d.view, &d.md).Element)
 			})
 		})
 		return
 	}
-	d.View(c, p.Info.ID, v.app.Editor(c.Theme().Dark), v.app.Settings())
+	d.View(p.Info.ID, v.app.Editor(c.Theme().Dark), v.app.Settings())
 }
 
-func (v *Viewer) status(c *ui.Context, p tabtypes.Props) {
+func (v *Viewer) status(p tabtypes.Props) {
 	d := v.doc(p)
 	if d.source {
-		d.Cursor(c)
+		d.Cursor()
 	}
-	d.Language(c)
+	d.Language()
 }
 
-func (v *Viewer) actions(c *ui.Context, p tabtypes.Props) {
+func (v *Viewer) actions(p tabtypes.Props) {
 	d := v.doc(p)
 	label, glyph := "Switch to source view", icon.Code.SVG()
 	if d.source {
 		label, glyph = "Switch to reading view", icon.BookOpen.SVG()
 	}
-	b := button.Button(c, button.ButtonProps{Label: label, Variant: button.ButtonGhost, Size: button.ButtonSm,
-		Children: func() { ui.Icon(c, glyph).Size(14, 14) }}).Width(28).PaddingX(0)
-	if b.Clicked() {
+	b := button.Button(button.ButtonProps{
+		Label: label, Variant: button.ButtonGhost, Size: button.ButtonSm,
+		Children: func() { ui.Icon(glyph).Style(s.Width(14), s.Height(14)) },
+	}).Style(s.Width(28), s.PaddingX(0)).OnClick(func() {
 		d.source = !d.source
-	}
-	tooltip.Tooltip(c, b, tooltip.TooltipProps{Text: label + " (Ctrl E)"})
+	})
+	tooltip.Tooltip(b, tooltip.TooltipProps{Text: label + " (Ctrl E)"})
 }
 
 func (v *Viewer) menu(id int) []tabtypes.MenuItem {

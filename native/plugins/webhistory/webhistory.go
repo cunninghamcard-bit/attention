@@ -20,6 +20,7 @@ import (
 	"github.com/cunninghamcard-bit/acard-ui/components/tooltip"
 	"github.com/cunninghamcard-bit/acard-ui/icon"
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/cunninghamcard-bit/attention/native/internal/paths"
@@ -182,18 +183,18 @@ func (h *History) Clear() {
 // view is the history page (WebViewerHistoryView.render): each visit's
 // title and address; a click opens it in a new tab, a right click copies
 // or removes it.
-func (h *History) view(c *ui.Context, _ tabtypes.Props) {
-	t := c.Theme()
+func (h *History) view(_ tabtypes.Props) {
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if len(h.entries) == 0 {
-		ui.Column(c).Grow(1).Fill().Padding(12).Children(func() {
-			ui.Text(c, "No web viewer history").TextColor(t.TextMuted)
+		ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.Padding(12)).Children(func() {
+			ui.Text("No web viewer history").Style(s.TextColor(s.Palette.TextMuted))
 		})
 		return
 	}
 	entries := h.entries
-	ui.List(c, nil, len(entries), func(i int) {
+	ui.List(nil, len(entries), func(i int) {
 		e := entries[i]
-		row := aui.SideRow(c, aui.SideRowProps{Key: "h:" + e.ID})
+		row := aui.SideRow(aui.SideRowProps{Key: "h:" + e.ID})
 		if row.Clicked() {
 			h.open(e.URL)
 		}
@@ -205,13 +206,13 @@ func (h *History) view(c *ui.Context, _ tabtypes.Props) {
 				h.Remove(e.ID)
 			}
 		})
-		tooltip.Tooltip(c, row, tooltip.TooltipProps{Text: e.URL})
+		tooltip.Tooltip(row, tooltip.TooltipProps{Text: e.URL})
 		row.Children(func() {
-			ui.Icon(c, icon.Globe.SVG()).Size(14, 14).TextColor(t.TextMuted).Shrink(0)
-			ui.RichText(c, ui.Span{Text: e.Title}, ui.Span{Text: " — " + e.URL, Color: t.TextMuted}).
-				FontSize(13).SingleLine().Ellipsis("…").Shrink(1)
+			ui.Icon(icon.Globe.SVG()).Size(14, 14).Style(s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
+			ui.RichText(func() { ui.Text(e.Title); ui.Text(" — " + e.URL).Style(s.TextColor(s.Palette.TextMuted)) }).
+				Style(s.FontSize(13), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1))
 		})
-	}).Grow(1).Fill().PaddingY(4)
+	}).Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.Padding(4, 0, 4, 0))
 }
 
 // cliHistory is `web:history [limit=<n>] [format=json]`, newest first:

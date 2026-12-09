@@ -3,6 +3,7 @@ package ui
 import (
 	"cmp"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -11,29 +12,31 @@ var registered = map[*ui.Theme]*Tokens{}
 // Shadow is a drop shadow: its offset, blur and color.
 type Shadow struct {
 	X, Y, Blur float32
-	Color      ui.Color
+	Color      style.Color
 }
 
 // On gives el the shadow.
-func (s Shadow) On(el ui.Element) ui.Element { return el.Shadow(s.X, s.Y, s.Blur, 0, s.Color) }
+func (s Shadow) On(el ui.Element) ui.Element {
+	return el.Style(style.Shadow(style.BoxShadow{X: s.X, Y: s.Y, Blur: s.Blur, Color: s.Color}))
+}
 
 // Tokens are a theme's colors by role (RFC 0004): the semantic tokens,
 // then the component tokens for the few components that differ from
 // them. A *ui.Theme is their projection for MyGo's own widgets.
 type Tokens struct {
-	BgWindow, BgPage, BgRaised, BgOverlay, BgField, BgInverse    ui.Color
-	Text, TextSecondary, TextTertiary, TextOnAccent, TextInverse ui.Color
-	TextLink                                                     ui.Color
-	BorderSubtle, Border, BorderStrong, BorderFocus              ui.Color
-	FillHover, FillPressed, FillSelected, FillAccent             ui.Color
-	AccentFill, AccentFillHover, AccentFillPressed, AccentBorder ui.Color
-	Error, Warning, Success, Info, ErrorFill                     ui.Color
-	Selection, Highlight, Scrollbar, Scrim                       ui.Color
+	BgWindow, BgPage, BgRaised, BgOverlay, BgField, BgInverse    style.Color
+	Text, TextSecondary, TextTertiary, TextOnAccent, TextInverse style.Color
+	TextLink                                                     style.Color
+	BorderSubtle, Border, BorderStrong, BorderFocus              style.Color
+	FillHover, FillPressed, FillSelected, FillAccent             style.Color
+	AccentFill, AccentFillHover, AccentFillPressed, AccentBorder style.Color
+	Error, Warning, Success, Info, ErrorFill                     style.Color
+	Selection, Highlight, Scrollbar, Scrim                       style.Color
 	ShadowSmall, ShadowMedium, ShadowLarge                       Shadow
-	TabRowSelected, TabRowHover, SplitRowSelected, SplitRowHover ui.Color
+	TabRowSelected, TabRowHover, SplitRowSelected, SplitRowHover style.Color
 	TabRowShadow, CardShadow                                     Shadow
-	AddressBar, AddressBarHover, CardBorder, MenuItem            ui.Color
-	GlassTint                                                    ui.Color
+	AddressBar, AddressBarHover, CardBorder, MenuItem            style.Color
+	GlassTint                                                    style.Color
 	// RowStep is how many DIPs taller than compact a row and a control
 	// are at the window's density (0 in a compact one).
 	RowStep float32
@@ -47,7 +50,7 @@ func Register(t *ui.Theme, tok *Tokens) { registered[t] = tok }
 func Unregister(t *ui.Theme) { delete(registered, t) }
 
 // TokensOf are the tokens of the theme c draws with.
-func TokensOf(c *ui.Context) *Tokens { return TokensFor(c.Theme()) }
+func TokensOf() *Tokens { c := ui.Current(); return TokensFor(c.Theme()) }
 
 // TokensFor are t's registered tokens, or, for a theme no one registered
 // (tests, examples), the defaults derived from it.
@@ -60,12 +63,13 @@ func TokensFor(t *ui.Theme) *Tokens {
 
 // DerivedTokens are the tokens a bare *ui.Theme implies.
 func DerivedTokens(t *ui.Theme) *Tokens {
-	black := ui.RGBA(0, 0, 0, 1)
-	wash := func(a float32) ui.Color { return t.Text.Alpha(a) }
+	black := style.RGBA(0, 0, 0, 1)
+	wash := func(a float32) style.Color { return t.Text.Alpha(a) }
 	raised := t.Background
 	if t.Dark {
 		raised = t.Surface.Mix(t.Text, 0.12)
 	}
+	// TODO(mygo 1.0): .Alpha is not in 1.0: see docs/ui/migration.md
 	small := Shadow{Y: 1, Blur: 2, Color: black.Alpha(0.08)}
 	k := &Tokens{
 		BgWindow: t.Surface, BgPage: t.Background, BgRaised: raised, BgOverlay: raised, BgField: wash(0.05),

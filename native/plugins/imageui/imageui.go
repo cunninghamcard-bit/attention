@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/arcships/rutis/go/rutis"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/cunninghamcard-bit/attention/native/internal/textdoc"
@@ -96,7 +97,7 @@ func Register(ctx context.Context, fs fsplugin.FS, tt *tabtypes.Registry, post f
 	return tt.Register(tabtypes.TabType{
 		ID: ID, Kind: Kind, Priority: tabtypes.Builtin,
 		Patterns: []string{"*.png", "*.jpg", "*.jpeg", "*.gif", "*.bmp", "*.webp", "*.svg"},
-		Body: func(c *ui.Context, p tabtypes.Props) {
+		Body: func(p tabtypes.Props) {
 			d, ok := docs[p.Info.ID]
 			if !ok {
 				d = &doc{}
@@ -107,21 +108,26 @@ func Register(ctx context.Context, fs fsplugin.FS, tt *tabtypes.Registry, post f
 			}
 			switch {
 			case d.err != "":
-				textdoc.Centered(c, d.err)
+				textdoc.Centered(d.err)
 			case d.img == nil && d.gone:
-				textdoc.Centered(c, "This file does not exist.")
+				textdoc.Centered("This file does not exist.")
 			case d.img == nil:
-				textdoc.Centered(c, "Loading…")
+				textdoc.Centered("Loading…")
 			default:
-				ui.Scroll(c).Grow(1).Fill().Children(func() {
-					ui.Column(c).Padding(16).Center().FillWidth().Children(func() {
-						ui.Image(c, d.img).Fit(ui.Contain).MaxWidthPercent(100)
+				ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+					ui.Column().Style(s.Padding(16), s.Align(s.Center), s.Justify(s.Center), s.Width(s.Fill)).Children(func() {
+						switch img := d.img.(type) {
+						case *ui.Bitmap:
+							ui.Image(img).Fit(ui.Contain).Style(s.MaxWidth(s.Percent(100)))
+						case *ui.SVG:
+							ui.Image(img).Fit(ui.Contain).Style(s.MaxWidth(s.Percent(100)))
+						}
 					})
 				})
 			}
 		},
-		Status: func(c *ui.Context, _ tabtypes.Props) {
-			ui.Text(c, "Image").FontSize(12).TextColor(c.Theme().TextMuted)
+		Status: func(_ tabtypes.Props) {
+			ui.Text("Image").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 		},
 		Closed: func(id int) { delete(docs, id) },
 	})

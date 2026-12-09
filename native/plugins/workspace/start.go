@@ -8,6 +8,7 @@ import (
 
 	"github.com/cunninghamcard-bit/acard-ui/components/button"
 	"github.com/cunninghamcard-bit/acard-ui/icon"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/cunninghamcard-bit/attention/native/internal/fuzzy"
@@ -19,35 +20,35 @@ import (
 // startPage is what a tab with nothing open shows (RFC 0003 §3): the
 // omnibox's field, then the recent files and the projects, a project
 // opening the omnibox on its files.
-func (ws *Workspace) startPage(c *ui.Context) {
-	t := c.Theme()
-	ui.Scroll(c).Grow(1).Fill().Background(t.Background).Children(func() {
-		ui.Column(c).FillWidth().AlignItems(ui.Center).Padding(96, 24, 24, 24).Children(func() {
-			ui.Column(c).FillWidth().MaxWidth(560).Gap(10).Children(func() {
-				aui.AddressBar(c, aui.AddressBarProps{Key: "start:omnibox", Icon: icon.Search.SVG(),
+func (ws *Workspace) startPage() {
+	ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Palette.Background)).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Align(s.Center), s.Padding(96, 24, 24, 24)).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.MaxWidth(560), s.Gap(10)).Children(func() {
+				aui.AddressBar(aui.AddressBarProps{Key: "start:omnibox", Icon: icon.Search.SVG(),
 					Prefix: "Search tabs, files and commands, or enter a URL…", OnClick: func() { ws.sl.OpenPalette(omniboxID) }})
 				if recent := ws.recentFiles[:min(len(ws.recentFiles), 8)]; len(recent) > 0 {
-					aui.SectionLabel(c, "Recent").Margin(14, 10, 0, 10)
-					ui.Column(c).FillWidth().Gap(1).Children(func() {
+					aui.SectionLabel("Recent").Style(s.Margin(14, 10, 0, 10))
+					ui.Column().Style(s.Width(s.Fill), s.Gap(1)).Children(func() {
 						for _, p := range recent {
+							p := p
 							name, dir := filepath.Base(p), path.Dir(ws.display(p))
-							aui.CommandRow(c, aui.CommandRowProps{Key: "start:" + p, Label: name, Detail: dir,
+							aui.CommandRow(aui.CommandRowProps{Key: "start:" + p, Label: name, Detail: dir,
 								Icon: ws.app.Icons().For(name), OnClick: func() { ws.later(func() { ws.open(p, nil) }) }})
 						}
 					})
 				}
 				if len(ws.mounts) > 0 {
-					aui.SectionLabel(c, "Projects").Margin(14, 10, 0, 10)
-					ui.Row(c).FillWidth().Wrap().Gap(8).PaddingX(6).Children(func() {
+					aui.SectionLabel("Projects").Style(s.Margin(14, 10, 0, 10))
+					ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(8), s.Padding(0, 6, 0, 6)).Children(func() {
 						for _, m := range ws.mounts {
+							m := m
 							col, _ := aui.ParseColor(m.Color)
-							project := button.Button(c, button.ButtonProps{Variant: button.ButtonSecondary, LabelKey: m.Name, Children: func() {
-								ui.Icon(c, icon.Folder.SVG()).Size(16, 16).TextColor(col)
-								ui.Text(c, m.Name)
-							}})
-							if project.Clicked() {
+							button.Button(button.ButtonProps{Variant: button.ButtonSecondary, LabelKey: m.Name, Children: func() {
+								ui.Icon(icon.Folder.SVG()).Style(s.Width(16), s.Height(16), s.TextColor(col))
+								ui.Text(m.Name)
+							}}).OnClick(func() {
 								ws.sl.OpenPaletteQuery(omniboxID, m.Name+"/")
-							}
+							})
 						}
 					})
 				}

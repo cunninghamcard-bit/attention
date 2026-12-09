@@ -14,6 +14,7 @@ import (
 	"github.com/cunninghamcard-bit/acard-ui/components/sortabledatatable"
 	"github.com/cunninghamcard-bit/acard-ui/icon"
 	"github.com/cunninghamcard-bit/acard-ui/tokens"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/egoist/mygo/ui/markdown"
@@ -59,7 +60,8 @@ type fitKey struct {
 // nothing (the order is kept until the listing or the sort changes) and
 // builds the visible cards only, each looking through at most maxQueued
 // waiting previews while its own is unread.
-func (ps *Pages) body(c *ui.Context, p tabtypes.Props) {
+func (ps *Pages) body(p tabtypes.Props) {
+	c := ui.Current()
 	ps.sync()
 	defer ps.save()
 	pg := ps.pageOf(p)
@@ -68,40 +70,42 @@ func (ps *Pages) body(c *ui.Context, p tabtypes.Props) {
 	}
 	switch {
 	case p.Info.Missing || pg.gone:
-		textdoc.Centered(c, "This folder does not exist.")
+		textdoc.Centered("This folder does not exist.")
 		return
 	case pg.err != "":
-		textdoc.Centered(c, pg.err)
+		textdoc.Centered(pg.err)
 		return
 	case !pg.listed:
-		textdoc.Centered(c, "Loading…")
+		textdoc.Centered("Loading…")
 		return
 	}
-	ui.Column(c).Key(fmt.Sprintf("folder-%d", p.Info.ID)).Grow(1).Fill().MinWidth(0).MinHeight(0).Children(func() {
-		ps.bar(c, pg)
+	ui.Column().Key(fmt.Sprintf("folder-%d", p.Info.ID)).Style(style.Grow(1), style.Width(style.Fill), style.Height(style.Fill), style.MinWidth(0), style.MinHeight(0)).Children(func() {
+		ps.bar(pg)
 		switch {
 		case len(pg.entries) == 0:
-			emptystate.EmptyState(c, emptystate.EmptyStateProps{Title: "This folder is empty"})
+			emptystate.EmptyState(emptystate.EmptyStateProps{Title: "This folder is empty"})
 		case ps.view == viewList:
-			ps.listView(c, pg)
+			ps.listView(pg)
 		default:
-			ps.cardsView(c, pg, p.Info.Focused)
+			ps.cardsView(pg, p.Info.Focused)
 		}
 	})
 }
 
 // bar is the page's head (Project.dc.html .top, .info): the folder's path,
 // then the sort and the view.
-func (ps *Pages) bar(c *ui.Context, pg *page) {
-	tok := tokens.TokensOf(c)
-	ui.Row(c).AlignItems(ui.Center).Gap(tok.Space3).Padding(tok.Space4, tok.Space4, tok.Space2, tok.Space6).Children(func() {
-		ui.Row(c).Grow(1).MinWidth(0).Children(func() {
-			ps.borders.View(c, func() {
-				breadcrumb.Breadcrumb(c, breadcrumb.BreadcrumbProps{Items: ps.crumbs(pg), Label: "Folder path"})
+func (ps *Pages) bar(pg *page) {
+	tok := tokens.TokensOf()
+	// TODO(mygo 1.0): .Gap(tok.Space3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Padding(tok.Space4) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Row().Style(style.Align(style.Center), style.Gap(tok.Space3), style.Padding(tok.Space4, tok.Space4, tok.Space2, tok.Space6)).Children(func() {
+		ui.Row().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
+			ps.borders.View(func() {
+				breadcrumb.Breadcrumb(breadcrumb.BreadcrumbProps{Items: ps.crumbs(pg), Label: "Folder path"})
 			})
 		})
-		ps.sortButton(c)
-		segmentedcontrol.SegmentedControl(c, &ps.view, segmentedcontrol.SegmentedControlProps{Label: "View",
+		ps.sortButton()
+		segmentedcontrol.SegmentedControl(&ps.view, segmentedcontrol.SegmentedControlProps{Label: "View",
 			Options: []segmentedcontrol.SegmentedControlSegment{{Value: viewCards, Label: "Cards"}, {Value: viewList, Label: "List"}}})
 	})
 }
@@ -131,7 +135,7 @@ func (ps *Pages) crumb(pg *page, label, dir string) breadcrumb.BreadcrumbItem {
 }
 
 // sortButton switches the sort between the names and the newest first.
-func (ps *Pages) sortButton(c *ui.Context) {
+func (ps *Pages) sortButton() {
 	label, glyph := "Name", icon.ArrowUpNarrowWide
 	switch ps.sort.Key {
 	case keyModified:
@@ -142,10 +146,10 @@ func (ps *Pages) sortButton(c *ui.Context) {
 	if ps.sort.Direction == sortabledatatable.SortDescending {
 		glyph = icon.ArrowDownWideNarrow
 	}
-	b := button.Button(c, button.ButtonProps{Variant: button.ButtonGhost, Size: button.ButtonSm, LabelKey: label,
+	b := button.Button(button.ButtonProps{Variant: button.ButtonGhost, Size: button.ButtonSm, LabelKey: label,
 		Children: func() {
-			ui.Icon(c, glyph.SVG()).Size(14, 14)
-			ui.Text(c, label)
+			ui.Icon(glyph.SVG()).Size(14, 14)
+			ui.Text(label)
 		}})
 	if b.Clicked() {
 		next := sortabledatatable.SortState{Key: keyModified, Direction: sortabledatatable.SortDescending}
@@ -158,19 +162,26 @@ func (ps *Pages) sortButton(c *ui.Context) {
 
 // cardsView is the cards in a grid as many columns wide as fit, built as
 // they show; the arrows choose a card and Enter opens it, as a click does.
-func (ps *Pages) cardsView(c *ui.Context, pg *page, focused bool) {
-	tok := tokens.TokensOf(c)
+func (ps *Pages) cardsView(pg *page, focused bool) {
+	c := ui.Current()
+	tok := tokens.TokensOf()
 	shown := pg.cards(ps.sort)
 	ps.pv.begin(c.Now())
 	pg.grid.Key = func(i int) any { return shown[i].Path }
 	pg.grid.Label = func(i int) string { return shown[i].Name }
 	pg.grid.Selected = &pg.chosen
-	ch, _ := c.MeasureText(0, ui.Span{Text: "0", Font: tok.FontBody, Size: tok.TextSm})
-	grid := ui.GridView(c, &pg.grid, len(shown), cardMinWidth, cardHeight(tok), func(i int) { ps.card(c, pg, shown[i], ch*descriptionCh) })
+	// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
+	ch, _ := c.MeasureText(0, ui.Span{Text: "0", Style: style.Of(style.Font(tok.FontBody), style.FontSize(tok.TextSm))})
+	// TODO(mygo 1.0): ui.GridView takes the items and a key in 1.0, not a *GridState: ui.GridView(items, key, func(it T, r ui.ListRow) { … }).CellSize(minWidth, height)
+	grid := ui.GridView(&pg.grid, len(shown), cardMinWidth, cardHeight(tok), func(i int) { ps.card(pg, shown[i], ch*descriptionCh) })
+	// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
+	// TODO(mygo 1.0): .MinHeight is an attribute now: put s.MinHeight(…) in the element's Style, given a signal or a function of the state
+	// TODO(mygo 1.0): .Grow is an attribute now: put s.Grow(…) in the element's Style, given a signal or a function of the state
 	grid.Grow(1).MinHeight(0).Padding(tok.Space2, tok.Space6, tok.Space6, tok.Space6)
 	if focused {
 		grid.AutoFocus()
 	}
+	// TODO(mygo 1.0): Submitted() is gone: run the code in .OnSubmit(func() { … })
 	if grid.Submitted() && pg.chosen >= 0 && pg.chosen < len(shown) {
 		ps.openEntry(pg, shown[pg.chosen])
 	}
@@ -178,71 +189,79 @@ func (ps *Pages) cardsView(c *ui.Context, pg *page, focused bool) {
 
 // card is an entry's card (Project.dc.html .ac): its preview, its name,
 // its summary, its kind and when it changed. A click opens it.
-func (ps *Pages) card(c *ui.Context, pg *page, e fsplugin.Entry, describeW float32) {
-	tok := tokens.TokensOf(c)
+func (ps *Pages) card(pg *page, e fsplugin.Entry, describeW float32) {
+	c := ui.Current()
+	tok := tokens.TokensOf()
 	pv := ps.pv.get(e)
-	hit := ui.Column(c).Grow(1).MinHeight(0).Cursor(ui.CursorPointer)
+	hit := ui.Column().Style(style.Grow(1), style.MinHeight(0), style.Cursor(style.CursorPointer))
 	inner := hit.Bounds().W - 2*tok.Space5 - 2
 	hit.Children(func() {
-		card.Card(c, nil, card.CardProps{
-			Title: ps.fit(c, ui.Span{Text: e.Name, Font: tok.FontBody, Size: tok.TextLg, Weight: 500,
-				LetterSpacing: tok.TextLg * tok.TrackingBody}, inner),
-			Description: ps.fit(c, ui.Span{Text: describe(e, pv), Font: tok.FontBody, Size: tok.TextSm}, min(inner, describeW)),
-			Media:       func() { ps.media(c, tok, e, pv) },
+		card.Card(nil, card.CardProps{
+			Title: ps.fit(ui.Span{Text: e.Name, Style: style.Of(style.Font(tok.FontBody), style.FontSize(tok.TextLg), style.FontWeight(500),
+				style.LetterSpacing(tok.TextLg*tok.TrackingBody))}, inner),
+			Description: ps.fit(ui.Span{Text: describe(e, pv), Style: style.Of(style.Font(tok.FontBody), style.FontSize(tok.TextSm))}, min(inner, describeW)),
+			Media:       func() { ps.media(tok, e, pv) },
 			Avatar: func() {
-				ui.Column(c).Width(tok.Space8).Height(tok.Space8).Center().Children(func() { ps.glyph(c, tok, e, 16) })
+				// TODO(mygo 1.0): .Width(tok.Space8) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .Height(tok.Space8) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Column().Style(style.Width(tok.Space8), style.Height(tok.Space8), style.Align(style.Center), style.Justify(style.Center)).Children(func() { ps.glyph(tok, e, 16) })
 			},
-			Meta:   func() { ui.Text(c, typeName(e)) },
+			Meta:   func() { ui.Text(typeName(e)) },
 			Status: "Edited " + ago(e.ModTime, c.Now()),
 		}).Grow(1)
 	})
-	if hit.Clicked() {
+	hit.OnClick(func() {
 		ps.openEntry(pg, e)
-	}
+	})
 }
 
 // media is a card's preview: a folder's sheets, an image, a file's start
 // drawn as it reads and shrunk onto a sheet, else the file's icon.
-func (ps *Pages) media(c *ui.Context, tok *tokens.Tokens, e fsplugin.Entry, pv *preview) {
-	ui.Box(c).WidthPercent(100).Height(mediaHeight).Children(func() {
+func (ps *Pages) media(tok *tokens.Tokens, e fsplugin.Entry, pv *preview) {
+	ui.Box().Style(style.Width(style.Percent(100)), style.Height(mediaHeight)).Children(func() {
+		// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		switch {
 		case e.Dir:
-			folderSheets(c, tok, pv)
+			folderSheets(tok, pv)
 		case pv != nil && pv.img != nil:
-			ui.Image(c, pv.img).Fit(ui.Cover).WidthPercent(100).HeightPercent(100)
+			ui.Image(pv.img).Fit(ui.Cover).Style(style.Width(style.Percent(100)), style.Height(style.Percent(100)))
 		case pv != nil && pv.text != "":
-			s := sheet(c, tok, sheetInset, sheetInset, sheetInset)
-			shrunk(c, s, cardMinWidth-2*sheetInset, func() { markdown.View(c, pv.text, &ps.md) })
+			s := sheet(tok, sheetInset, sheetInset, sheetInset)
+			shrunk(s, cardMinWidth-2*sheetInset, func() { markdown.View(pv.text, &ps.md) })
 		default:
-			ui.Column(c).WidthPercent(100).HeightPercent(100).Center().Children(func() { ps.glyph(c, tok, e, 40) })
+			ui.Column().Style(style.Width(style.Percent(100)), style.Height(style.Percent(100)), style.Align(style.Center), style.Justify(style.Center)).Children(func() { ps.glyph(tok, e, 40) })
 		}
 	})
 }
 
 // glyph is an entry's icon: a folder's, or a file's from the file icon
 // theme.
-func (ps *Pages) glyph(c *ui.Context, tok *tokens.Tokens, e fsplugin.Entry, size float32) {
+func (ps *Pages) glyph(tok *tokens.Tokens, e fsplugin.Entry, size float32) {
+	c := ui.Current()
 	if e.Dir {
-		ui.Icon(c, icon.Folder.SVG()).Size(size, size).TextColor(tok.TextSecondary)
+		// TODO(mygo 1.0): .TextColor(tok.TextSecondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Icon(icon.Folder.SVG()).Size(size, size).Style(style.TextColor(tok.TextSecondary))
 		return
 	}
 	var icons fileicon.Theme
 	if ps.app != nil {
 		icons = ps.app.Icons()
 	}
-	ui.Icon(c, icons.For(e.Name)).Size(size, size).TextColor(icons.Color(e.Name, c.Theme().Dark))
+	// TODO(mygo 1.0): .TextColor(icons.Color(e.Name, c.Theme().Dark)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Icon(icons.For(e.Name)).Size(size, size).Style(style.TextColor(icons.Color(e.Name, c.Theme().Dark)))
 }
 
 // listView is the entries as a table of their names, modification times
 // and sizes, which sorts by a click on a column's head. ACard's table builds
 // every row.
-func (ps *Pages) listView(c *ui.Context, pg *page) {
-	tok := tokens.TokensOf(c)
-	ui.Scroll(c).Grow(1).MinHeight(0).Children(func() {
-		ui.Column(c).Padding(tok.Space2, tok.Space6, tok.Space6, tok.Space6).Children(func() {
-			sortabledatatable.SortableDataTable(c, &ps.sort, nil, sortabledatatable.SortableDataTableProps{
+func (ps *Pages) listView(pg *page) {
+	tok := tokens.TokensOf()
+	ui.ScrollView().Style(style.Grow(1), style.MinHeight(0)).Children(func() {
+		// TODO(mygo 1.0): .Padding(tok.Space2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Column().Style(style.Padding(tok.Space2, tok.Space6, tok.Space6, tok.Space6)).Children(func() {
+			sortabledatatable.SortableDataTable(&ps.sort, nil, sortabledatatable.SortableDataTableProps{
 				Rows:    pg.tableRows(),
-				Columns: ps.columns(c, tok, pg),
+				Columns: ps.columns(tok, pg),
 				RowKey: func(row sortabledatatable.SortableDataTableRow) string {
 					e, _ := row[keyEntry].(fsplugin.Entry)
 					return e.Path
@@ -254,22 +273,27 @@ func (ps *Pages) listView(c *ui.Context, pg *page) {
 }
 
 // columns are the list's: the name opens the entry as its card does.
-func (ps *Pages) columns(c *ui.Context, tok *tokens.Tokens, pg *page) []sortabledatatable.DataColumn {
+func (ps *Pages) columns(tok *tokens.Tokens, pg *page) []sortabledatatable.DataColumn {
+	c := ui.Current()
 	no, yes := false, true
 	text := func(s string) ui.Element {
-		return ui.Text(c, s).FontSize(tok.TextSm).TextColor(tok.TextSecondary).NoWrap()
+		// TODO(mygo 1.0): .FontSize(tok.TextSm) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .TextColor(tok.TextSecondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		return ui.Text(s).Style(style.FontSize(tok.TextSm), style.TextColor(tok.TextSecondary), style.NoWrap(true))
 	}
 	return []sortabledatatable.DataColumn{
 		{Key: keyName, Label: "Name", Numeric: &no, Render: func(_ any, row sortabledatatable.SortableDataTableRow) {
 			e, _ := row[keyEntry].(fsplugin.Entry)
-			name := ui.Row(c).AlignItems(ui.Center).Gap(tok.Space2).MinWidth(0).Cursor(ui.CursorPointer)
+			// TODO(mygo 1.0): .Gap(tok.Space2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			name := ui.Row().Style(style.Align(style.Center), style.Gap(tok.Space2), style.MinWidth(0), style.Cursor(style.CursorPointer))
 			name.Children(func() {
-				ps.glyph(c, tok, e, 16)
-				ui.Text(c, e.Name).FontSize(tok.TextSm).MaxLines(1).MinWidth(0)
+				ps.glyph(tok, e, 16)
+				// TODO(mygo 1.0): .FontSize(tok.TextSm) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(e.Name).Style(style.FontSize(tok.TextSm), style.MaxLines(1), style.MinWidth(0))
 			})
-			if name.Clicked() {
+			name.OnClick(func() {
 				ps.openEntry(pg, e)
-			}
+			})
 		}},
 		{Key: keyModified, Label: "Modified", Numeric: &no, Width: 180, Render: func(v any, _ sortabledatatable.SortableDataTableRow) {
 			t, _ := v.(time.Time)
@@ -280,14 +304,15 @@ func (ps *Pages) columns(c *ui.Context, tok *tokens.Tokens, pg *page) []sortable
 			if n, ok := v.(int64); ok {
 				size = textdoc.Size(n)
 			}
-			text(size).FillWidth().TextAlign(ui.End).FontFeatures("tnum")
+			text(size).FillWidth().TextAlign(style.End).FontFeatures("tnum")
 		}},
 	}
 }
 
 // fit is span's text cut with an ellipsis to w DIPs: a card's title and
 // description wrap, and a grid's rows are all one height.
-func (ps *Pages) fit(c *ui.Context, span ui.Span, w float32) string {
+func (ps *Pages) fit(span ui.Span, w float32) string {
+	c := ui.Current()
 	if w <= 0 || span.Text == "" {
 		return span.Text
 	}
@@ -299,6 +324,7 @@ func (ps *Pages) fit(c *ui.Context, span ui.Span, w float32) string {
 		clear(ps.fits)
 	}
 	f := span.Text
+	// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
 	if tw, _ := c.MeasureText(0, span); tw > w {
 		r := []rune(span.Text)
 		lo, hi := 0, len(r)-1
@@ -328,10 +354,11 @@ func cardHeight(tok *tokens.Tokens) float32 {
 
 // sheet is a sheet of paper in a card's media, inset from its left, right
 // and top.
-func sheet(c *ui.Context, tok *tokens.Tokens, left, right, top float32) ui.Element {
-	s := ui.Column(c).Absolute().Left(left).Right(right).Top(top).Height(sheetHeight).
-		Radius(sheetRadius).Background(tok.Surface).Clip()
+func sheet(tok *tokens.Tokens, left, right, top float32) ui.Element {
+	// TODO(mygo 1.0): .Background(tok.Surface) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	s := ui.Column().Style(style.Position(style.Absolute), style.Left(left), style.Right(right), style.Top(top), style.Height(sheetHeight), style.Radius(sheetRadius), style.Background(tok.Surface), style.Overflow(style.Clip))
 	for _, sh := range tok.ShadowResting {
+		// TODO(mygo 1.0): .Shadow is an attribute now: put s.Shadow(…) in the element's Style, given a signal or a function of the state
 		s = s.Shadow(sh.X, sh.Y, sh.Blur, sh.Spread, sh.Color)
 	}
 	return s
@@ -339,17 +366,22 @@ func sheet(c *ui.Context, tok *tokens.Tokens, left, right, top float32) ui.Eleme
 
 // folderSheets are a folder's card: three sheets stacked askew, the front
 // one listing its first entries (Project.dc.html .sheet.f1–f3).
-func folderSheets(c *ui.Context, tok *tokens.Tokens, pv *preview) {
-	sheet(c, tok, 26, 34, 18).Rotate(-3.5)
-	sheet(c, tok, 34, 24, 22).Rotate(3)
-	front := sheet(c, tok, 28, 28, 30)
+func folderSheets(tok *tokens.Tokens, pv *preview) {
+	// TODO(mygo 1.0): transforms are attributes in 1.0 (s.X, s.Y, s.Scale, s.Rotate…, or s.Pose(s.Transform{…})), animated with ui.Animate(…); ui.Transforms([]s.Transform{…}) composes them in the order given, as the calls did
+	sheet(tok, 26, 34, 18).Rotate(-3.5)
+	sheet(tok, 34, 24, 22).Rotate(3)
+	front := sheet(tok, 28, 28, 30)
 	if pv == nil {
 		return
 	}
-	shrunk(c, front, cardMinWidth-56, func() {
-		ui.Column(c).Gap(tok.Space2).Children(func() {
+	shrunk(front, cardMinWidth-56, func() {
+		// TODO(mygo 1.0): .Gap(tok.Space2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Column().Style(style.Gap(tok.Space2)).Children(func() {
+			// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			for _, name := range pv.names {
-				ui.Text(c, name).FontSize(tok.TextBase).TextColor(tok.TextSecondary).MaxLines(1)
+				// TODO(mygo 1.0): .FontSize(tok.TextBase) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .TextColor(tok.TextSecondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(name).Style(style.FontSize(tok.TextBase), style.TextColor(tok.TextSecondary), style.MaxLines(1))
 			}
 		})
 	})
@@ -358,13 +390,16 @@ func folderSheets(c *ui.Context, tok *tokens.Tokens, pv *preview) {
 // shrunk builds content on sheet s at 1/previewScale its width and draws it
 // at previewScale: what the reader shows, smaller (Quiet.md draws its
 // thumbnails so). It takes no input. guess is s's width until it has one.
-func shrunk(c *ui.Context, s ui.Element, guess float32, content func()) {
+func shrunk(s ui.Element, guess float32, content func()) {
 	w := s.Bounds().W
 	if w <= 0 {
 		w = guess
 	}
 	s.Children(func() {
-		ui.Column(c).Absolute().Top(0).Left(0).Width(w/previewScale).Padding(sheetPadY/previewScale, sheetPadX/previewScale).
+		// TODO(mygo 1.0): .Width(w / previewScale) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): transforms are attributes in 1.0 (s.X, s.Y, s.Scale, s.Rotate…, or s.Pose(s.Transform{…})), animated with ui.Animate(…); ui.Transforms([]s.Transform{…}) composes them in the order given, as the calls did
+		// TODO(mygo 1.0): a transform's origin is an attribute in 1.0 (s.Origin(x, y), fractions of the box, its center when not set)
+		ui.Column().Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Width(w/previewScale), style.Padding(sheetPadY/previewScale, sheetPadX/previewScale)).
 			TransformOrigin(0, 0).Scale(previewScale, previewScale).IgnoreInput(true).Cache().Children(content)
 	})
 }

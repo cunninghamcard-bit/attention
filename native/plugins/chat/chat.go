@@ -440,6 +440,7 @@ func (ch *Chat) saver() {
 	}
 }
 
+// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
 // live is a thread's state while attention shows it.
 type live struct {
 	thread   *Thread

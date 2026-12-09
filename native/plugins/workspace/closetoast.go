@@ -5,6 +5,7 @@ import (
 	"strconv"
 
 	"github.com/cunninghamcard-bit/acard-ui/components/undotoast"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -32,24 +33,23 @@ func (ws *Workspace) offerUndo() {
 // closeToastView is the undo toast over the bottom of the cards, built
 // every frame (its countdown and its confirmation outlive the closes it
 // shows): a keyed box, the component's root and its empty list.
-func (ws *Workspace) closeToastView(c *ui.Context) {
+func (ws *Workspace) closeToastView() {
 	// It is built before the center, whose flush would close a queued tab
 	// after the toast had taken its commands for the frame.
 	ws.flush()
 	b := ws.cardsBox
-	ui.Column(c).Key(closeToastID).Absolute().Left(b.X).Top(b.Y).Width(b.W).Height(max(b.H-closeToastLift, 0)).
-		PassThrough().Children(func() {
-		undotoast.UndoToast(c, &ws.closedTabs, undotoast.UndoToastProps[string]{
-			GetKey:  func(key string) string { return key },
-			Actions: closeActions,
-			Noun:    [2]string{"tab", "tabs"},
-			Label:   "Closed tabs",
-			Handle:  &ws.closeToast,
-			OnUndo:  ws.undoClosed,
-			// Its own ⌘Z and Ctrl Z would bypass the commands' shortcuts:
-			// Undo close tab, which users can rebind, stays the key.
+	itemsSig := ui.NewSignalFunc(ws.closedTabs, func(_, _ []string) bool { return false })
+	ui.Column().Key(closeToastID).Style(s.Position(s.Absolute), s.Left(b.X), s.Top(b.Y), s.Width(b.W), s.Height(max(b.H-closeToastLift, 0))).
+		PassThrough(true).Children(func() {
+		undotoast.UndoToast(itemsSig, undotoast.UndoToastProps[string]{
+			GetKey:       func(key string) string { return key },
+			Actions:      closeActions,
+			Noun:         [2]string{"tab", "tabs"},
+			Label:        "Closed tabs",
+			Handle:       &ws.closeToast,
+			OnUndo:       ws.undoClosed,
 			UndoShortcut: new(false),
-		}).Fill().PassThrough()
+		}).Style(s.Width(s.Fill), s.Height(s.Fill)).PassThrough(true)
 	})
 }
 

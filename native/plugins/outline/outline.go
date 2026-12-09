@@ -12,6 +12,7 @@ import (
 	"github.com/cunninghamcard-bit/acard-ui/components/skeleton"
 	"github.com/cunninghamcard-bit/acard-ui/components/tocprogress"
 	"github.com/cunninghamcard-bit/acard-ui/icon"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/cunninghamcard-bit/attention/native/plugins/actions"
@@ -196,27 +197,29 @@ func (p *Pane) fetch() {
 	}()
 }
 
-func (p *Pane) view(c *ui.Context, _ slots.PanelProps) {
+func (p *Pane) view(_ slots.PanelProps) {
 	p.sync()
-	t := c.Theme()
-	ui.Column(c).Fill().Children(func() {
+
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 		if p.want == "" {
-			aui.EmptyPane(c, "No active file")
+			aui.EmptyPane("No active file")
 			return
 		}
 		if p.reading != nil {
 			if r, ok := p.reading(p.tab); ok {
-				p.toc(c, r)
+				p.toc(r)
 				return
 			}
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if p.err != "" {
-			ui.Text(c, p.err).FontSize(12).TextColor(t.Danger).Padding(4, 12)
+			ui.Text(p.err).Style(s.FontSize(12), s.TextColor(s.Palette.Danger), s.Padding(4, 12))
 			return
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if p.loading {
-			ui.Box(c).Padding(10, 12).Children(func() {
-				skeleton.Skeleton(c, skeleton.SkeletonProps{Label: "Loading the outline", Lines: 4})
+			ui.Box().Style(s.Padding(10, 12)).Children(func() {
+				skeleton.Skeleton(skeleton.SkeletonProps{Label: "Loading the outline", Lines: 4})
 			})
 			return
 		}
@@ -225,14 +228,14 @@ func (p *Pane) view(c *ui.Context, _ slots.PanelProps) {
 			if isCodeFile(p.path) {
 				title = "No symbols found"
 			}
-			aui.EmptyPane(c, title)
+			aui.EmptyPane(title)
 			return
 		}
 		hs := p.headings
 		path := p.path
-		ui.List(c, nil, len(hs), func(i int) {
+		ui.List(nil, len(hs), func(i int) {
 			h := hs[i]
-			item := aui.SideRow(c, aui.SideRowProps{Key: fmt.Sprintf("h:%d:%d", h.Line, i), Depth: max(h.Level-1, 0)})
+			item := aui.SideRow(aui.SideRowProps{Key: fmt.Sprintf("h:%d:%d", h.Line, i), Depth: max(h.Level-1, 0)})
 			if item.Clicked() {
 				if p.ws != nil {
 					// Heading.Line is 0-based; Nav is 1-based (tabtypes.Nav).
@@ -240,9 +243,9 @@ func (p *Pane) view(c *ui.Context, _ slots.PanelProps) {
 				}
 			}
 			item.Children(func() {
-				ui.Text(c, h.Heading).FontSize(13).SingleLine().Ellipsis("…").Shrink(1)
+				ui.Text(h.Heading).Style(s.FontSize(13), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1))
 			})
-		}).Grow(1).FillWidth().PaddingY(4)
+		}).Style(s.Grow(1), s.Width(s.Fill), s.Padding(4, 0, 4, 0))
 	})
 }
 
@@ -250,9 +253,10 @@ func (p *Pane) view(c *ui.Context, _ slots.PanelProps) {
 // Levels count from the shallowest heading, deeper ones sharing the third.
 // tocprogress draws from the frame before and asks for none, so a view new
 // to it gets one more frame. Per frame it makes an item per heading.
-func (p *Pane) toc(c *ui.Context, r markdownui.Reading) {
+func (p *Pane) toc(r markdownui.Reading) {
+	c := ui.Current()
 	if len(r.Headings) == 0 {
-		ui.Text(c, "No headings found").TextColor(c.Theme().TextMuted).Padding(12)
+		ui.Text("No headings found").Style(s.TextColor(s.Palette.TextMuted), s.Padding(12))
 		return
 	}
 	top := r.Headings[0].Level
@@ -263,17 +267,19 @@ func (p *Pane) toc(c *ui.Context, r markdownui.Reading) {
 	for i, h := range r.Headings {
 		items[i] = tocprogress.TocProgressItem{ID: strconv.Itoa(i), Label: h.Text, Level: min(3, h.Level-top+1), Ref: h.Ref}
 	}
-	ui.Scroll(c).Grow(1).Fill().Children(func() {
-		col := ui.Column(c).Key(p.tab).FillWidth().Padding(4)
+	ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+		col := ui.Column().Key(p.tab).Style(s.Width(s.Fill), s.Padding(4))
+		// TODO(mygo 1.0): ui.Local is gone: make the state in the component with ui.NewSignal, and clean up with ui.OnCleanup
 		shown := ui.Local(col, "shown", func() tocKey { return tocKey{} })
 		if k := (tocKey{p.version, len(r.Headings), r.Words}); k != *shown {
 			*shown = k
+			// TODO(mygo 1.0): c.AnimationFrame is gone: an animated value (ui.NewAnimated, ui.Spring) or ui.OnFrame asks for frames while it moves; in a Draw, p.RepaintNext()
 			c.AnimationFrame()
 		}
 		col.Children(func() {
-			p.borders.View(c, func() {
+			p.borders.View(func() {
 				// The panel's header names it.
-				tocprogress.TocProgress(c, nil, tocprogress.TocProgressProps{Items: items, Scroll: r.Scroll, Title: new(""), WordCount: r.Words})
+				tocprogress.TocProgress(nil, tocprogress.TocProgressProps{Items: items, Scroll: r.Scroll, Title: new(""), WordCount: r.Words})
 			})
 		})
 	})

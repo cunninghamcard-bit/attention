@@ -15,6 +15,7 @@ import (
 	"github.com/arcships/rutis/go/rutis"
 	"github.com/cunninghamcard-bit/acard-ui/icon"
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/cunninghamcard-bit/attention/native/internal/textdoc"
@@ -85,7 +86,7 @@ func (pn *panel) close() {
 }
 
 // draw shows the panel's web view, making it the first time. Main thread.
-func (pn *panel) draw(c *ui.Context) {
+func (pn *panel) draw() {
 	if pn.view == nil && pn.err == "" {
 		w := pn.sh.Window()
 		if w == nil {
@@ -102,10 +103,10 @@ func (pn *panel) draw(c *ui.Context) {
 		}
 	}
 	if pn.err != "" {
-		textdoc.Centered(c, pn.err)
+		textdoc.Centered(pn.err)
 		return
 	}
-	ui.WebView(c, pn.view).Fill()
+	ui.WebView(pn.view).Style(style.Width(style.Fill), style.Height(style.Fill))
 }
 
 // Service is the "webview-panels" service.
@@ -140,7 +141,7 @@ func (s *Service) Register(_ context.Context, p Panel) error {
 		old.close()
 	}
 	pn.off = s.sl.RegisterPanel(slots.Panel{ID: "webview:" + p.ID, Title: p.Title, Icon: icon, Dock: dock, Order: 100 + p.Order,
-		View: func(c *ui.Context, _ slots.PanelProps) { pn.draw(c) }})
+		View: func(_ slots.PanelProps) { pn.draw() }})
 	s.panels[p.ID] = pn
 	s.mu.Unlock()
 	return nil

@@ -15,11 +15,11 @@ func TestViewDrawsTheModalAndEscapeClosesIt(t *testing.T) {
 	t.Setenv("ATTENTION_CONFIG_DIR", t.TempDir())
 	sl := slots.New(func() {})
 	s := New(nil, sl)
-	t.Cleanup(sl.RegisterSettingsSection(slots.SettingsSection{ID: "app", Title: "Editor", View: func(c *ui.Context) {
-		ui.Text(c, "Editor body")
+	t.Cleanup(sl.RegisterSettingsSection(slots.SettingsSection{ID: "app", Title: "Editor", View: func() {
+		ui.Text("Editor body")
 	}}))
 	s.Open("")
-	tt := ui.NewTester(func(c *ui.Context) { s.View(c) }, 1000, 700)
+	tt := ui.NewTester(func() { s.View() }, 1000, 700)
 	tt.Frame()
 	if !tt.HasText("Editor body") || !tt.HasText("Close dialog") {
 		t.Fatalf("the settings modal did not draw: %v", tt.Texts())

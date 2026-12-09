@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/cunninghamcard-bit/acard-ui/icon"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	auiicon "github.com/cunninghamcard-bit/attention/native/ui/icon"
@@ -19,16 +20,16 @@ type Theme struct {
 }
 
 // Render draws a file or folder icon at size (in DIPs) when file icons are enabled.
-func (t Theme) Render(c *ui.Context, name string, dir, open, dark bool, size float32) {
+func (t Theme) Render(name string, dir, open, dark bool, size float32) {
 	if !t.Show {
 		return
 	}
 	if t.Name == "zed" {
 		if dir {
-			ui.Icon(c, Folder(name, open)).Size(size, size).TextColor(FolderColor(open, dark)).Shrink(0)
+			ui.Icon(Folder(name, open)).Style(s.Width(size), s.Height(size), s.TextColor(FolderColor(open, dark)), s.NoShrink(true))
 			return
 		}
-		ui.Icon(c, zedFor(name)).Size(size, size).TextColor(zedColor(name, dark)).Shrink(0)
+		ui.Icon(zedFor(name)).Style(s.Width(size), s.Height(size), s.TextColor(zedColor(name, dark)), s.NoShrink(true))
 		return
 	}
 	if dir {
@@ -36,10 +37,10 @@ func (t Theme) Render(c *ui.Context, name string, dir, open, dark bool, size flo
 		if open {
 			svg = icon.FolderOpen.SVG()
 		}
-		ui.Icon(c, svg).Size(size, size).TextColor(c.Theme().TextMuted).Shrink(0)
+		ui.Icon(svg).Style(s.Width(size), s.Height(size), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
 		return
 	}
-	ui.Icon(c, PierreSVG(name)).Size(size, size).TextColor(PierreColor(name, dark)).Shrink(0)
+	ui.Icon(PierreSVG(name)).Style(s.Width(size), s.Height(size), s.TextColor(PierreColor(name, dark)), s.NoShrink(true))
 }
 
 // For is the icon of a file named name.
@@ -51,7 +52,7 @@ func (t Theme) For(name string) *ui.SVG {
 }
 
 // Color returns the icon tint for a file named name.
-func (t Theme) Color(name string, dark bool) ui.Color {
+func (t Theme) Color(name string, dark bool) s.Color {
 	if t.Name == "zed" {
 		return zedColor(name, dark)
 	}
@@ -73,17 +74,17 @@ func Folder(name string, open bool) *ui.SVG {
 }
 
 // FolderColor returns the Zed One Light or One Dark icon tint for a folder.
-func FolderColor(open, dark bool) ui.Color {
+func FolderColor(open, dark bool) s.Color {
 	if dark {
 		if open {
-			return ui.Hex("#abb2bf")
+			return s.Hex("#abb2bf")
 		}
-		return ui.Hex("#7f848e")
+		return s.Hex("#7f848e")
 	}
 	if open {
-		return ui.Hex("#4e515b")
+		return s.Hex("#4e515b")
 	}
-	return ui.Hex("#7c7f8a")
+	return s.Hex("#7c7f8a")
 }
 
 func zedFor(name string) *ui.SVG {
@@ -132,12 +133,12 @@ func zedFor(name string) *ui.SVG {
 	return icon.File.SVG()
 }
 
-func zedColor(name string, dark bool) ui.Color {
-	pick := func(light, darkHex string) ui.Color {
+func zedColor(name string, dark bool) s.Color {
+	pick := func(light, darkHex string) s.Color {
 		if dark {
-			return ui.Hex(darkHex)
+			return s.Hex(darkHex)
 		}
-		return ui.Hex(light)
+		return s.Hex(light)
 	}
 	base := strings.ToLower(filepath.Base(name))
 	switch base {

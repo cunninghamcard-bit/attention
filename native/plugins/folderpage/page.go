@@ -24,6 +24,7 @@ const (
 	keyEntry = "entry"
 )
 
+// TODO(mygo 1.0): ui.GridState is gone: GridView takes items, a key and a cell function; a grid of elements is a Box with s.Columns(…)
 // page is one folder tab: its folder's entries as last listed, in the
 // cards' order and as the list's rows, and the card chosen.
 type page struct {

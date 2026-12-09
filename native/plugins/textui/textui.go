@@ -97,17 +97,18 @@ func RegisterWithSave(ctx context.Context, fs fsplugin.FS, tt *tabtypes.Registry
 	offTab := tt.Register(tabtypes.TabType{
 		ID: ID, Kind: Kind, Priority: tabtypes.Fallback,
 		Patterns: []string{"attention-resource://file/**"},
-		Body: func(c *ui.Context, p tabtypes.Props) {
+		Body: func(p tabtypes.Props) {
+			c := ui.Current()
 			d := doc(p.Info.ID)
 			l.Sync(d, p)
-			if d.Placeholder(c) {
+			if d.Placeholder() {
 				return
 			}
-			d.View(c, p.Info.ID, app.Editor(c.Theme().Dark), app.Settings())
+			d.View(p.Info.ID, app.Editor(c.Theme().Dark), app.Settings())
 		},
-		Status: func(c *ui.Context, p tabtypes.Props) {
+		Status: func(p tabtypes.Props) {
 			d := doc(p.Info.ID)
-			d.StatusControls(c, p.Info.ID, app.Settings())
+			d.StatusControls(p.Info.ID, app.Settings())
 		},
 		Closed: func(id int) {
 			l.Close(docs[id])

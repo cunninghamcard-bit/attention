@@ -58,9 +58,9 @@ type Panel struct {
 	Weight int
 	// Heading and Actions are a Context section's header: Heading draws
 	// in place of Title, Actions at the end while the section is open.
-	Heading func(c *ui.Context)
-	Actions func(c *ui.Context)
-	View    func(c *ui.Context, p PanelProps)
+	Heading func()
+	Actions func()
+	View    func(p PanelProps)
 	State   func() json.RawMessage
 	Restore func(json.RawMessage)
 }
@@ -69,16 +69,16 @@ type Panel struct {
 // window controls (back and forward), Bar under them (the address bar),
 // and Status in the center pane's footer (the active tab's).
 type Chrome struct {
-	Nav    func(c *ui.Context)
-	Bar    func(c *ui.Context)
-	Status func(c *ui.Context)
+	Nav    func()
+	Bar    func()
+	Status func()
 }
 
 // Overlay is an overlay contribution (RFC §5.5's overlay slot).
 type Overlay struct {
 	ID      string
 	Order   int
-	View    func(c *ui.Context)
+	View    func()
 	State   func() json.RawMessage
 	Restore func(json.RawMessage)
 }
@@ -92,7 +92,7 @@ type PaletteSource struct {
 	Generation  func() int
 	Empty       func(query string) string
 	Submit      func(query string) bool
-	Footer      func(c *ui.Context, query string)
+	Footer      func(query string)
 	State       func() json.RawMessage
 	Restore     func(json.RawMessage)
 }
@@ -118,7 +118,7 @@ type SettingsSection struct {
 	Group    SettingsGroup
 	Order    int
 	Keywords []string
-	View     func(c *ui.Context)
+	View     func()
 }
 
 // Registry holds the active UI slot contributions.
@@ -132,7 +132,7 @@ type Registry struct {
 	paletteReq string
 	paletteQry string
 	centerID   int
-	centerView func(c *ui.Context)
+	centerView func()
 	headID     int
 	head       Chrome
 	sections   map[int]SettingsSection
@@ -325,7 +325,7 @@ func (r *Registry) TakePaletteRequest() (id, query string) {
 }
 
 // SetCenter makes view the center until off is called; the last set wins.
-func (r *Registry) SetCenter(view func(c *ui.Context)) (off func()) {
+func (r *Registry) SetCenter(view func()) (off func()) {
 	if r == nil {
 		return func() {}
 	}
@@ -346,7 +346,7 @@ func (r *Registry) SetCenter(view func(c *ui.Context)) (off func()) {
 }
 
 // Center is the center's view, nil for none.
-func (r *Registry) Center() func(c *ui.Context) {
+func (r *Registry) Center() func() {
 	if r == nil {
 		return nil
 	}

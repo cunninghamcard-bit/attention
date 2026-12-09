@@ -6,6 +6,7 @@ import (
 
 	"github.com/arcships/rutis/go/rutis"
 	"github.com/cunninghamcard-bit/acard-ui/components/input"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/cunninghamcard-bit/attention/native/plugins/slots"
@@ -54,7 +55,7 @@ func (p *Palette) Open() string { return p.open }
 func (p *Palette) Items() []slots.PaletteItem { return p.items }
 
 // View draws the palette while it is open.
-func (p *Palette) View(c *ui.Context) {
+func (p *Palette) View() {
 	if id, query := p.slots.TakePaletteRequest(); id != "" {
 		p.show(id, query)
 	}
@@ -66,50 +67,60 @@ func (p *Palette) View(c *ui.Context) {
 		p.close()
 		return
 	}
-	t := c.Theme()
-	if c.Shortcut(0, ui.KeyEscape) {
-		p.close()
-		return
-	}
+
+	querySig := ui.NewSignal(p.query)
+	selSig := ui.NewSignal(p.selected)
 	p.rerank(*src)
-	if c.Shortcut(0, ui.KeyDown) && p.selected+1 < len(p.items) {
-		p.selected++
-	}
-	if c.Shortcut(0, ui.KeyUp) && p.selected > 0 {
-		p.selected--
-	}
-	if c.Shortcut(ui.Cmd, ui.KeyEnter) {
-		p.accept(*src, true)
-		return
-	}
-	layer := ui.Column(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).AlignItems(ui.Center).
-		Background(aui.TokensOf(c).Scrim)
-	if layer.Clicked() {
-		p.close()
-	}
+
+	ui.Effect(func() {
+		q := querySig.Get()
+		if q != p.query {
+			p.query = q
+			p.rerank(*src)
+			selSig.Set(p.selected)
+		}
+	})
+
+	layer := ui.Column().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0), s.Align(s.Center), s.Background(aui.TokensOf().Scrim)).
+		OnClick(func() { p.close() }).
+		OnShortcut(0, ui.KeyEscape, func() { p.close() }).
+		OnShortcut(0, ui.KeyDown, func() {
+			if p.selected+1 < len(p.items) {
+				p.selected++
+				selSig.Set(p.selected)
+			}
+		}).
+		OnShortcut(0, ui.KeyUp, func() {
+			if p.selected > 0 {
+				p.selected--
+				selSig.Set(p.selected)
+			}
+		}).
+		OnShortcut(ui.Cmd, ui.KeyEnter, func() { p.accept(*src, true) })
+
 	layer.Children(func() {
-		panel := ui.Column(c).Key("palette").MarginY(72).Width(640).MaxHeight(460).Clip()
-		aui.Frost(c, panel, 12)
+		panel := ui.Column().Key("palette").Style(s.Margin(72, 0, 72, 0), s.Width(640), s.MaxHeight(460), s.Overflow(s.Clip))
+		aui.Frost(panel, 12)
 		panel.Children(func() {
-			submitted := false
-			ui.Row(c).FillWidth().Padding(10, 12).BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
-				ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-					field := input.Input(c, &p.query, input.InputProps{Placeholder: src.Placeholder}).Label(src.Placeholder).AutoFocus()
-					if field.Submitted() {
-						p.accept(*src, false)
-						submitted = true
-					}
+			ui.Row().Style(s.Width(s.Fill), s.Padding(10, 12), s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
+				ui.Column().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
+					field := input.Input(querySig, input.InputProps{Placeholder: src.Placeholder})
+					field.Label(src.Placeholder).AutoFocus()
+					field.OnSubmit(func() { p.accept(*src, false) })
 				})
 			})
-			if submitted {
-				return
-			}
-			ui.Column(c).FillWidth().Padding(6).Children(func() {
-				p.rows(c, *src)
+			ui.Column().Style(s.Width(s.Fill), s.Padding(6)).Children(func() {
+				ui.Dynamic(func() {
+					_ = querySig.Get()
+					_ = selSig.Get()
+					p.rows(*src)
+				})
 			})
 			if src.Footer != nil {
-				ui.Row(c).FillWidth().Padding(6, 12).BorderWidth(1, 0, 0, 0).BorderColor(t.Border).Children(func() {
-					src.Footer(c, p.query)
+				ui.Row().Style(s.Width(s.Fill), s.Padding(6, 12), s.BorderColor(s.Palette.Border), s.BorderWidth(1, 0, 0, 0)).Children(func() {
+					ui.Dynamic(func() {
+						src.Footer(querySig.Get())
+					})
 				})
 			}
 		})
@@ -166,24 +177,29 @@ func (p *Palette) accept(src slots.PaletteSource, newTab bool) {
 	}
 }
 
-func (p *Palette) rows(c *ui.Context, src slots.PaletteSource) {
-	t := c.Theme()
+func (p *Palette) rows(src slots.PaletteSource) {
 	if len(p.items) == 0 {
 		if src.Empty != nil {
 			if msg := src.Empty(p.query); msg != "" {
-				ui.Text(c, msg).TextColor(t.TextMuted).FontSize(12).Padding(6, 8)
+				ui.Text(msg).Style(s.TextColor(s.Palette.TextMuted), s.FontSize(12), s.Padding(6, 8))
 			}
 		}
 		return
 	}
-	ui.List(c, nil, len(p.items), func(i int) {
-		it := p.items[i]
-		hint := it.Hint
-		props := aui.CommandRowProps{Key: it.Key, Label: it.Label, Detail: it.Detail, Icon: it.Icon, Selected: i == p.selected,
-			OnClick: func() { p.selected = i; p.accept(src, false) }}
-		if hint != "" {
-			props.Trailing = func(c *ui.Context) { ui.Text(c, hint).FontSize(12).TextColor(c.Theme().TextMuted) }
-		}
-		aui.CommandRow(c, props)
-	}).MaxHeight(380).FillWidth()
+	ui.ScrollView().Style(s.MaxHeight(380), s.Width(s.Fill)).Children(func() {
+		ui.Column().Style(s.Width(s.Fill)).Children(func() {
+			for i, it := range p.items {
+				idx := i
+				hint := it.Hint
+				props := aui.CommandRowProps{
+					Key: it.Key, Label: it.Label, Detail: it.Detail, Icon: it.Icon, Selected: idx == p.selected,
+					OnClick: func() { p.selected = idx; p.accept(src, false) },
+				}
+				if hint != "" {
+					props.Trailing = func() { ui.Text(hint).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted)) }
+				}
+				aui.CommandRow(props)
+			}
+		})
+	})
 }

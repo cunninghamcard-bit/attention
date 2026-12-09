@@ -19,9 +19,10 @@ type Borders struct {
 }
 
 // View builds children under the theme c draws with, but for those borders.
-func (b *Borders) View(c *ui.Context, children func()) {
+func (b *Borders) View(children func()) {
+	c := ui.Current()
 	src := c.Theme()
-	b.ui, b.tokens, b.acard = *src, *aui.TokensFor(src), *acard.TokensOf(c)
+	b.ui, b.tokens, b.acard = *src, *aui.TokensFor(src), *acard.TokensOf()
 	b.acard.Border, b.acard.BorderStrong = b.tokens.Border, b.tokens.BorderStrong
 	aui.Register(&b.ui, &b.tokens)
 	acard.Register(&b.ui, &b.acard)

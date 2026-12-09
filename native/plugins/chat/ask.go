@@ -8,6 +8,7 @@ import (
 	"github.com/cunninghamcard-bit/acard-ui/components/button"
 	"github.com/cunninghamcard-bit/acard-ui/components/tooltip"
 	"github.com/cunninghamcard-bit/acard-ui/icon"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/cunninghamcard-bit/attention/native/plugins/tabtypes"
@@ -18,7 +19,7 @@ import (
 // while the tab has a selection: Ask quotes it into a thread and puts the
 // caret there, Add to thread only quotes it (RFC 0006 §7.4). In a card too
 // narrow for it, it starts 28 in from the left and the card cuts its end.
-func (ch *Chat) selectionBar(c *ui.Context) {
+func (ch *Chat) selectionBar() {
 	if _, ok := ch.activeSelection(); !ok {
 		return
 	}
@@ -26,20 +27,23 @@ func (ch *Chat) selectionBar(c *ui.Context) {
 	if b.W <= 0 || b.H <= 0 {
 		return
 	}
-	k := aui.TokensOf(c)
-	ui.Row(c).Key("chat:selection-card").Absolute().Left(b.X).Top(b.Y).Width(b.W).Height(b.H).Padding(28).
-		Justify(ui.End).AlignItems(ui.End).Clip().PassThrough().Children(func() {
-		bar := ui.Row(c).Key("chat:selection-bar").Shrink(0).Gap(4).Padding(4).Radius(12).
-			Background(k.BgRaised).AlignItems(ui.Center)
+	k := aui.TokensOf()
+	// TODO(mygo 1.0): .Left(b.X) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Top(b.Y) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Width(b.W) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Height(b.H) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Row().Key("chat:selection-card").Style(s.Position(s.Absolute), s.Left(b.X), s.Top(b.Y), s.Width(b.W), s.Height(b.H), s.Padding(28), s.Justify(s.End), s.Align(s.End), s.Overflow(s.Clip)).PassThrough(true).Children(func() {
+		// TODO(mygo 1.0): .Background(k.BgRaised) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		bar := ui.Row().Key("chat:selection-bar").Style(s.NoShrink(true), s.Gap(4), s.Padding(4), s.Radius(12), s.Background(k.BgRaised), s.Align(s.Center))
 		k.ShadowMedium.On(bar).Children(func() {
-			ask := labelled(c, button.ButtonGhost, button.ButtonSm, icon.Sparkles, "Ask")
-			tooltip.Tooltip(c, ask, tooltip.TooltipProps{Text: "Ask about the selection (" + shortcut() + ")"})
-			if ask.Clicked() {
+			ask := labelled(button.ButtonGhost, button.ButtonSm, icon.Sparkles, "Ask")
+			tooltip.Tooltip(ask, tooltip.TooltipProps{Text: "Ask about the selection (" + shortcut() + ")"})
+			ask.OnClick(func() {
 				ch.askSelection(true)
-			}
-			if labelled(c, button.ButtonGhost, button.ButtonSm, icon.Plus, "Add to thread").Clicked() {
+			})
+			labelled(button.ButtonGhost, button.ButtonSm, icon.Plus, "Add to thread").OnClick(func() {
 				ch.askSelection(false)
-			}
+			})
 		})
 	})
 }

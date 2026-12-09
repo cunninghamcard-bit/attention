@@ -25,6 +25,7 @@ import (
 	"github.com/cunninghamcard-bit/acard-ui/components/toggleswitch"
 	"github.com/cunninghamcard-bit/acard-ui/components/tooltip"
 	"github.com/cunninghamcard-bit/acard-ui/icon"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/cunninghamcard-bit/attention/native/internal/natural"
@@ -311,11 +312,12 @@ func (s *Search) flatten() []row {
 	return s.rows
 }
 
-func (s *Search) view(c *ui.Context, p slots.PanelProps) {
-	t := c.Theme()
-	ui.Column(c).Fill().Children(func() {
-		ui.Row(c).Padding(8, 8, 4, 8).Gap(4).AlignItems(ui.Center).Children(func() {
-			ui.Box(c).Grow(1).Children(func() {
+func (s *Search) view(p slots.PanelProps) {
+	c := ui.Current()
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+		ui.Row().Style(style.Padding(8, 8, 4, 8), style.Gap(4), style.Align(style.Center)).Children(func() {
+			ui.Box().Style(style.Grow(1)).Children(func() {
+				// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 				field := searchfield.SearchField(c.Key("search:input"), &s.query, searchfield.SearchFieldProps{Placeholder: "Search..."})
 				field.Label("Search")
 				if p.Reveal != s.revealed {
@@ -329,77 +331,82 @@ func (s *Search) view(c *ui.Context, p slots.PanelProps) {
 					s.changed()
 				}
 			})
-			if toggleIcon(c, auiicon.Must("case-sensitive"), "Match case", s.matchingCase) {
+			if toggleIcon(auiicon.Must("case-sensitive"), "Match case", s.matchingCase) {
 				s.matchingCase = !s.matchingCase
 				if strings.TrimSpace(s.query) != "" {
 					s.start()
 				}
 			}
-			if toggleIcon(c, auiicon.Must("sliders-horizontal"), "Toggle search settings", s.showParams) {
+			if toggleIcon(auiicon.Must("sliders-horizontal"), "Toggle search settings", s.showParams) {
 				s.showParams = !s.showParams
 			}
 		})
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if s.showParams {
-			ui.Column(c).Children(func() {
-				setting(c, "Collapse results", &s.collapseAll, func() {
+			ui.Column().Children(func() {
+				setting("Collapse results", &s.collapseAll, func() {
 					s.collapsed = map[string]bool{}
 					s.dirty = true
 				})
-				setting(c, "Explain search term", &s.explainSearch, nil)
+				setting("Explain search term", &s.explainSearch, nil)
 			})
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if s.explainSearch && s.ran != "" {
-			ui.Text(c, "Search: "+s.ran).FontSize(12).TextColor(t.TextMuted).Padding(2, 12)
+			ui.Text("Search: "+s.ran).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.Padding(2, 12))
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if s.err != "" {
-			ui.Text(c, s.err).FontSize(12).TextColor(t.Danger).Padding(4, 12)
+			ui.Text(s.err).Style(style.FontSize(12), style.TextColor(style.Palette.Danger), style.Padding(4, 12))
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if s.ran == "" {
-			ui.Box(c).Padding(20, 12).Children(func() {
+			ui.Box().Style(style.Padding(20, 12)).Children(func() {
 				emptystate.EmptyState(c.Key("search:idle"), emptystate.EmptyStateProps{
 					Title:       "Search across projects",
 					Description: "Type keywords, path:, file:, or ext: filters.",
 					IconKey:     "search",
-					Icon:        func() ui.Element { return ui.Icon(c, icon.Search.SVG()).Size(20, 20) },
+					Icon:        func() ui.Element { return ui.Icon(icon.Search.SVG()).Size(20, 20) },
 				})
 			})
 			return
 		}
-		ui.Row(c).Padding(4, 12).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, s.countText()).FontSize(12).TextColor(t.TextMuted).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+		ui.Row().Style(style.Padding(4, 12), style.Gap(8), style.Align(style.Center)).Children(func() {
+			ui.Text(s.countText()).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"))
 			if selectmenu.Select(c.Key("search-sort"), &s.sortOrder, selectmenu.SelectProps{Options: sortOrders}).
 				Label("Sort order").Width(120).Changed() {
 				s.sort()
 			}
 		})
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if !s.loading && s.err == "" && len(s.results) == 0 {
-			ui.Box(c).Padding(20, 12).Children(func() {
+			ui.Box().Style(style.Padding(20, 12)).Children(func() {
 				emptystate.EmptyState(c.Key("search:empty"), emptystate.EmptyStateProps{
 					Title:       "No matches found",
 					Description: "Try a broader query or check your filters.",
 					IconKey:     "search-x",
-					Icon:        func() ui.Element { return ui.Icon(c, icon.Search.SVG()).Size(20, 20) },
+					Icon:        func() ui.Element { return ui.Icon(icon.Search.SVG()).Size(20, 20) },
 				})
 			})
 			return
 		}
 		rows := s.flatten()
-		ui.List(c, nil, len(rows), func(i int) {
+		ui.List(nil, len(rows), func(i int) {
 			r := rows[i]
 			f := r.file
 			if r.match < 0 {
-				s.fileRow(c, f)
+				s.fileRow(f)
 				return
 			}
 			m := &f.Matches[r.match]
-			item := aui.SideRow(c, aui.SideRowProps{Key: fmt.Sprintf("m:%s:%d", f.Path, r.match), Depth: 2})
+			item := aui.SideRow(aui.SideRowProps{Key: fmt.Sprintf("m:%s:%d", f.Path, r.match), Depth: 2})
 			if item.Clicked() {
 				s.open(f, m)
 			}
 			item.Children(func() {
-				highlighted(c, m)
+				highlighted(m)
 			})
-		}).Grow(1).FillWidth().PaddingY(4)
+		}).Style(style.Grow(1), style.Width(style.Fill), style.Padding(4, 0, 4, 0))
 	})
 }
 
@@ -420,13 +427,14 @@ func (s *Search) countText() string {
 	return out
 }
 
-func (s *Search) fileRow(c *ui.Context, f *projectplugin.FileResult) {
+func (s *Search) fileRow(f *projectplugin.FileResult) {
+	c := ui.Current()
 	t := c.Theme()
 	name := f.Path
 	if s.ws != nil {
 		name = s.ws.Display(f.Path)
 	}
-	item := aui.SideRow(c, aui.SideRowProps{Key: "f:" + f.Path, Depth: 0})
+	item := aui.SideRow(aui.SideRowProps{Key: "f:" + f.Path, Depth: 0})
 	if item.Clicked() {
 		var first *projectplugin.Match
 		if len(f.Matches) > 0 {
@@ -434,20 +442,22 @@ func (s *Search) fileRow(c *ui.Context, f *projectplugin.FileResult) {
 		}
 		s.open(f, first)
 	}
-	tooltip.Tooltip(c, item, tooltip.TooltipProps{Text: name})
+	tooltip.Tooltip(item, tooltip.TooltipProps{Text: name})
 	item.Children(func() {
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if len(f.Matches) > 0 {
-			if aui.Disclosure(c, !s.isCollapsed(f), 14).Clicked() {
+			if aui.Disclosure(!s.isCollapsed(f), 14).Clicked() {
 				s.collapsed[f.Path] = !s.collapsed[f.Path]
 				s.dirty = true
 			}
 		} else {
-			ui.Box(c).Width(14).Shrink(0)
+			ui.Box().Style(style.Width(14), style.NoShrink(true))
 		}
-		s.app.Icons().Render(c, f.Rel, false, false, t.Dark, 15)
-		ui.Text(c, name).FontSize(13).SingleLine().Ellipsis("…").Shrink(1)
+		s.app.Icons().Render(f.Rel, false, false, t.Dark, 15)
+		ui.Text(name).Style(style.FontSize(13), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1))
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if len(f.Matches) > 0 {
-			ui.Text(c, strconv.Itoa(len(f.Matches))).FontSize(11).TextColor(t.TextMuted).Shrink(0)
+			ui.Text(strconv.Itoa(len(f.Matches))).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.NoShrink(true))
 		}
 	})
 }
@@ -488,37 +498,37 @@ func plural(n int) string {
 
 // highlighted is a match as "line: text" with the matched part marked
 // (SearchView.renderMatch).
-func highlighted(c *ui.Context, m *projectplugin.Match) {
-	t := c.Theme()
+func highlighted(m *projectplugin.Match) {
 	text := m.Text
 	from := min(max(0, m.Col-1), len(text))
 	to := min(from+m.Len, len(text))
-	spans := []ui.Span{{Text: strconv.Itoa(m.Line) + ": ", Color: t.TextMuted}}
+	spans := []ui.Span{{Text: strconv.Itoa(m.Line) + ": ", Style: style.TextColor(style.Palette.TextMuted)}}
 	if from > 0 {
 		spans = append(spans, ui.Span{Text: text[:from]})
 	}
-	spans = append(spans, ui.Span{Text: text[from:to], Background: t.Selection})
+	spans = append(spans, ui.Span{Text: text[from:to], Style: style.Background(style.Palette.Selection)})
 	if to < len(text) {
 		spans = append(spans, ui.Span{Text: text[to:]})
 	}
-	ui.RichText(c, spans...).FontSize(12).Font(appearance.MonoFont).SingleLine().Ellipsis("…").Shrink(1)
+	ui.Spans(spans).Style(style.FontSize(12), style.Font(appearance.MonoFont), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1))
 }
 
 // toggleIcon is a clickable-icon with is-active: a ghost icon button in
 // the accent colour while on.
-func toggleIcon(c *ui.Context, glyph *ui.SVG, tip string, on bool) bool {
-	b := button.Button(c, button.ButtonProps{Label: tip, Variant: button.ButtonGhost, Size: button.ButtonSm, Children: func() {
-		ic := ui.Icon(c, glyph).Size(14, 14)
+func toggleIcon(glyph *ui.SVG, tip string, on bool) bool {
+	b := button.Button(button.ButtonProps{Label: tip, Variant: button.ButtonGhost, Size: button.ButtonSm, Children: func() {
+		ic := ui.Icon(glyph).Size(14, 14)
 		if on {
-			ic.TextColor(c.Theme().Accent)
+			// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
+			ic.TextColor(style.Palette.Accent)
 		}
 	}}).Width(28).PaddingX(0).Checked(on)
-	tooltip.Tooltip(c, b, tooltip.TooltipProps{Text: tip})
+	tooltip.Tooltip(b, tooltip.TooltipProps{Text: tip})
 	return b.Clicked()
 }
 
-func setting(c *ui.Context, label string, on *bool, changed func()) {
-	if toggleswitch.Switch(c, on, toggleswitch.SwitchProps{Label: label}).PaddingX(8).Changed() && changed != nil {
+func setting(label string, on *bool, changed func()) {
+	if toggleswitch.Switch(on, toggleswitch.SwitchProps{Label: label}).PaddingX(8).Changed() && changed != nil {
 		changed()
 	}
 }

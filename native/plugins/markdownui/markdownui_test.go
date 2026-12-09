@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 
@@ -21,10 +22,10 @@ func TestReadingSelectionReadsAfterTheFrame(t *testing.T) {
 	raw := "# Title\n\nFirst paragraph sits here.\n\nSecond paragraph follows on.\n\nThird one ends it.\n"
 	d := &doc{raw: raw, view: rewrite(raw)}
 	v := &Viewer{docs: map[int]*doc{1: d}, app: app}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
 		d.md.Theme = app.Markdown(false)
-		ui.Column(c).Fill().Padding(20).Children(func() {
-			d.readingPicks = picks(markdown.View(c, d.view, &d.md))
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20)).Children(func() {
+			d.readingPicks = picks(markdown.View(d.view, &d.md))
 		})
 	}, 700, 500)
 	tt.Frame()
@@ -54,7 +55,7 @@ func TestReadingCountsCJKWordsAsWordcountDoes(t *testing.T) {
 	t.Cleanup(off)
 	typ, _ := types.Get(ID)
 	props := tabtypes.Props{Info: tabtypes.Info{ID: 1, Kind: Kind, Path: "/n/a.md", Version: 1}}
-	tt := ui.NewTester(func(c *ui.Context) { typ.Body(c, props) }, 700, 500)
+	tt := ui.NewTester(func() { typ.Body(props) }, 700, 500)
 	tt.Frame()
 	(<-posts)()
 	tt.Frame()

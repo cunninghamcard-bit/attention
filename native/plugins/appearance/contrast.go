@@ -3,7 +3,7 @@ package appearance
 import (
 	"math"
 
-	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/style"
 )
 
 // The floors a faint base_46 ink keeps against the page it is drawn on:
@@ -26,7 +26,7 @@ const (
 // bg: a palette's grey lifted out of the page its theme draws it on, its
 // hue kept. A c already at the floor comes back as it is, so a theme that
 // meets the floor keeps exactly its own colour.
-func legible(c, ink, bg ui.Color, ratio float64) ui.Color {
+func legible(c, ink, bg style.Color, ratio float64) style.Color {
 	if contrast(c.Over(bg), bg) >= ratio {
 		return c
 	}
@@ -46,7 +46,7 @@ func legible(c, ink, bg ui.Color, ratio float64) ui.Color {
 
 // contrast is WCAG 2.1's contrast ratio of two opaque colours: 1 for one
 // colour with itself, 21 for black on white.
-func contrast(a, b ui.Color) float64 {
+func contrast(a, b style.Color) float64 {
 	la, lb := luminance(a), luminance(b)
 	if la < lb {
 		la, lb = lb, la
@@ -55,7 +55,7 @@ func contrast(a, b ui.Color) float64 {
 }
 
 // luminance is WCAG 2.1's relative luminance of c's sRGB channels.
-func luminance(c ui.Color) float64 {
+func luminance(c style.Color) float64 {
 	linear := func(v uint8) float64 {
 		s := float64(v) / 255
 		if s <= 0.03928 {

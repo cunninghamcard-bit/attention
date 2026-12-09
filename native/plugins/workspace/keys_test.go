@@ -85,7 +85,7 @@ func TestUndoCloseReopensATabOfItsKind(t *testing.T) {
 	ws, tt := testWorkspace(t)
 	t.Cleanup(ws.tabTypes.Register(tabtypes.TabType{ID: "folder-page", Kind: "folder", Priority: tabtypes.Builtin,
 		CanOpen: func(string) bool { return true },
-		Body:    func(*ui.Context, tabtypes.Props) {},
+		Body:    func(tabtypes.Props) {},
 	}))
 	if _, err := ws.openResource(fsplugin.AddressFor("m", "docs"), OpenOptions{Kind: "folder"}); err != nil {
 		t.Fatal(err)

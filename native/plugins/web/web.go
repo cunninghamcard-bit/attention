@@ -30,6 +30,7 @@ import (
 	"github.com/cunninghamcard-bit/acard-ui/components/tooltip"
 	"github.com/cunninghamcard-bit/acard-ui/icon"
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 
@@ -300,47 +301,49 @@ func (v *viewer) register(loaded func(Page)) (off func()) {
 		Patterns: []string{"https://**", "http://**", "about:**"},
 		Title:    titleFromURL,
 		Icon:     icon.Globe.SVG(),
-		Body: func(c *ui.Context, p tabtypes.Props) {
+		Body: func(p tabtypes.Props) {
 			pg := get(p)
-			ui.Column(c).Grow(1).Fill().Children(func() {
+			ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
 				if pg.finding {
-					v.findBar(c, pg)
+					v.findBar(pg)
 				}
 				if pg.err != "" {
-					errorBanner(c, pg.err)
+					errorBanner(pg.err)
 				}
 				if pg.downloaded != nil {
-					downloadBanner(c, pg)
+					downloadBanner(pg)
 				}
 				// Reader view covers the web view rather than take its place:
 				// the native view hidden and shown again at each switch
 				// left its last picture behind for a moment.
-				ui.Box(c).Grow(1).FillWidth().Children(func() {
+				ui.Box().Style(style.Grow(1), style.Width(style.Fill)).Children(func() {
+					// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 					if pg.view != nil {
-						ui.WebView(c, pg.view).Fill()
+						ui.WebView(pg.view).Style(style.Width(style.Fill), style.Height(style.Fill))
 					}
+					// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 					if pg.reader != nil {
 						pg.md.OnLink = func(u string) { v.navigate(pg, p, u) }
-						ui.Scroll(c).Key(fmt.Sprintf("reader-%d", p.Info.ID)).Absolute().Top(0).Left(0).Right(0).Bottom(0).
-							Background(c.Theme().Background).Children(func() {
-							ui.Column(c).PaddingX(48).PaddingY(32).MaxWidth(860).FillWidth().Children(func() {
-								markdown.View(c, "# "+pg.reader.Title+"\n\n"+pg.reader.Markdown, &pg.md)
+						ui.ScrollView().Key(fmt.Sprintf("reader-%d", p.Info.ID)).Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0), style.Background(style.Palette.
+							Background)).Children(func() {
+							ui.Column().Style(style.Padding(32, 48, 32, 48), style.MaxWidth(860), style.Width(style.Fill)).Children(func() {
+								markdown.View("# "+pg.reader.Title+"\n\n"+pg.reader.Markdown, &pg.md)
 							})
 						})
 					}
 				})
 			})
 		},
-		Header: func(c *ui.Context, p tabtypes.Props) {
+		Header: func(p tabtypes.Props) {
 			pg := get(p)
-			t := c.Theme()
-			ui.Row(c).Grow(1).MinWidth(0).Gap(4).AlignItems(ui.Center).Children(func() {
+
+			ui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(4), style.Align(style.Center)).Children(func() {
 				label, glyph := "Reload", icon.RotateCw.SVG()
 				if pg.loading {
 					label, glyph = "Stop", icon.X.SVG()
 				}
-				reloadButton := button.Button(c, button.ButtonProps{Label: label, Variant: button.ButtonGhost, Size: button.ButtonSm,
-					Children: func() { ui.Icon(c, glyph).Size(14, 14).TextColor(t.Text) }}).Width(28).PaddingX(0)
+				reloadButton := button.Button(button.ButtonProps{Label: label, Variant: button.ButtonGhost, Size: button.ButtonSm,
+					Children: func() { ui.Icon(glyph).Size(14, 14).Style(style.TextColor(style.Palette.Text)) }}).Width(28).PaddingX(0)
 				if reloadButton.Clicked() && pg.view != nil {
 					if pg.loading {
 						pg.view.Page().Stop()
@@ -350,9 +353,9 @@ func (v *viewer) register(loaded func(Page)) (off func()) {
 					}
 				}
 				var field ui.Element
-				bar := ui.Column(c).Grow(1).MinWidth(0)
+				bar := ui.Column().Style(style.Grow(1), style.MinWidth(0))
 				bar.Children(func() {
-					field = input.Input(c, &pg.typed, input.InputProps{Placeholder: "Search or enter address"}).Label("Address")
+					field = input.Input(&pg.typed, input.InputProps{Placeholder: "Search or enter address"}).Label("Address")
 				})
 				// The bar follows the page while it is not being typed in
 				// (syncAddressInput).
@@ -390,22 +393,22 @@ func (v *viewer) register(loaded func(Page)) (off func()) {
 						open(pg.typed)
 					}
 				}
-				v.suggestPanel(c, pg, bar, field, open)
+				v.suggestPanel(pg, bar, field, open)
 			})
 		},
-		Actions: func(c *ui.Context, p tabtypes.Props) {
+		Actions: func(p tabtypes.Props) {
 			pg := get(p)
 			label := "Reader view"
 			if pg.reader != nil {
 				label = "Web view"
 			}
-			reader := button.Button(c, button.ButtonProps{Label: label, Variant: button.ButtonGhost, Size: button.ButtonSm,
+			reader := button.Button(button.ButtonProps{Label: label, Variant: button.ButtonGhost, Size: button.ButtonSm,
 				Disabled: pg.view == nil || pg.extracting,
-				Children: func() { ui.Icon(c, auiicon.Must("glasses")).Size(14, 14) }}).Width(28).PaddingX(0)
+				Children: func() { ui.Icon(auiicon.Must("glasses")).Size(14, 14) }}).Width(28).PaddingX(0)
 			if reader.Clicked() {
 				v.toggleReader(pg)
 			}
-			tooltip.Tooltip(c, reader, tooltip.TooltipProps{Text: label})
+			tooltip.Tooltip(reader, tooltip.TooltipProps{Text: label})
 		},
 		Closed: func(id int) {
 			pg := v.pages[id]
@@ -435,11 +438,13 @@ func (v *viewer) searchEngine() string {
 // settingTab is the Web viewer settings tab (WebViewerSettingTab): Search
 // engine, and Clear browsing data for the history. Opening external URLs,
 // ad blocking, the save path and sessions are not ported.
-func (v *viewer) settingTab(c *ui.Context) {
-	aui.SettingsSection(c, "Web viewer", func() {
-		aui.PreferenceRow(c, "Search engine", "Used when the address bar input is not a URL.", func() {
+func (v *viewer) settingTab() {
+	c := ui.Current()
+	aui.SettingsSection("Web viewer", func() {
+		aui.PreferenceRow("Search engine", "Used when the address bar input is not a URL.", func() {
 			cur := v.searchEngine()
 			val := cur
+			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 			selectmenu.Select(c.Key("web-search-engine"), &val, selectmenu.SelectProps{Options: []selectmenu.SelectOption{
 				{Value: "duckduckgo", Label: "DuckDuckGo"}, {Value: "google", Label: "Google"},
 			}}).Label("Search engine").Width(160)
@@ -447,13 +452,13 @@ func (v *viewer) settingTab(c *ui.Context) {
 				v.set.Set(configFile, "searchEngine", val)
 			}
 		})
-		aui.PreferenceRow(c, "Clear browsing data", "Clear local Web viewer history.", func() {
+		aui.PreferenceRow("Clear browsing data", "Clear local Web viewer history.", func() {
 			var h *webhistory.History
 			if v.hist != nil {
 				h = v.hist()
 			}
-			if button.Button(c, button.ButtonProps{Variant: button.ButtonSecondary, Disabled: h == nil || len(h.List()) == 0,
-				LabelKey: "Clear history", Children: func() { ui.Text(c, "Clear history") }}).Clicked() {
+			if button.Button(button.ButtonProps{Variant: button.ButtonSecondary, Disabled: h == nil || len(h.List()) == 0,
+				LabelKey: "Clear history", Children: func() { ui.Text("Clear history") }}).Clicked() {
 				h.Clear()
 			}
 		})
@@ -523,18 +528,19 @@ func (v *viewer) toggleReader(pg *page) {
 // findBar is the page's find bar, as Obsidian's document search bar: the
 // text, which match of how many, previous, next, close. Enter goes to the
 // next match, Shift Enter the previous, Escape closes it.
-func (v *viewer) findBar(c *ui.Context, pg *page) {
-	t := c.Theme()
-	ui.Row(c).Padding(4, 8).Gap(4).AlignItems(ui.Center).Background(t.Surface).BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
+func (v *viewer) findBar(pg *page) {
+	c := ui.Current()
+	ui.Row().Style(style.Padding(4, 8), style.Gap(4), style.Align(style.Center), style.Background(style.Palette.Surface), style.BorderColor(style.Palette.Border), style.BorderWidth(0, 0, 1, 0)).Children(func() {
 		var field ui.Element
-		ui.Column(c).Width(260).Children(func() {
-			field = input.Input(c, &pg.query, input.InputProps{Placeholder: "Find..."}).Label("Find in page")
+		ui.Column().Style(style.Width(260)).Children(func() {
+			field = input.Input(&pg.query, input.InputProps{Placeholder: "Find..."}).Label("Find in page")
 		})
 		if pg.findFocus {
 			pg.findFocus = false
 			field.Focus()
 		}
 		focused := field.Focused()
+		// TODO(mygo 1.0): c.Shortcut is gone: use ui.Shortcut(mods, key, func() { … })
 		switch {
 		case focused && c.Shortcut(0, ui.KeyEscape):
 			closeFind(pg)
@@ -554,15 +560,15 @@ func (v *viewer) findBar(c *ui.Context, pg *page) {
 		default:
 			count = fmt.Sprintf("%d / %d", pg.res.Active, pg.res.Matches)
 		}
-		ui.Text(c, count).FontSize(12).TextColor(t.TextMuted).Shrink(0)
-		ui.Box(c).Grow(1)
+		ui.Text(count).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.NoShrink(true))
+		ui.Box().Style(style.Grow(1))
 		findButton := func(label string, glyph *ui.SVG, fn func()) {
-			b := button.Button(c, button.ButtonProps{Label: label, Variant: button.ButtonGhost, Size: button.ButtonSm,
-				Children: func() { ui.Icon(c, glyph).Size(14, 14).TextColor(t.Text) }}).Width(28).PaddingX(0)
+			b := button.Button(button.ButtonProps{Label: label, Variant: button.ButtonGhost, Size: button.ButtonSm,
+				Children: func() { ui.Icon(glyph).Size(14, 14).Style(style.TextColor(style.Palette.Text)) }}).Width(28).PaddingX(0)
 			if b.Clicked() {
 				fn()
 			}
-			tooltip.Tooltip(c, b, tooltip.TooltipProps{Text: label})
+			tooltip.Tooltip(b, tooltip.TooltipProps{Text: label})
 		}
 		findButton("Previous", icon.ArrowUp.SVG(), func() { v.find(pg, true) })
 		findButton("Next", icon.ArrowDown.SVG(), func() { v.find(pg, false) })
@@ -727,35 +733,34 @@ func closeFind(pg *page) {
 }
 
 // downloadBanner says where the last download went, or why it failed.
-func downloadBanner(c *ui.Context, pg *page) {
-	t := c.Theme()
+func downloadBanner(pg *page) {
 	d := pg.downloaded
-	ui.Row(c).Padding(4, 12).Gap(8).AlignItems(ui.Center).Background(t.Surface).BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
-		glyph, color, text := icon.Download.SVG(), t.TextMuted, "Downloaded "+d.Path
+	ui.Row().Style(style.Padding(4, 12), style.Gap(8), style.Align(style.Center), style.Background(style.Palette.Surface), style.BorderColor(style.Palette.Border), style.BorderWidth(0, 0, 1, 0)).Children(func() {
+		glyph, color, text := icon.Download.SVG(), style.Palette.TextMuted, "Downloaded "+d.Path
 		if d.Err != nil {
-			glyph, color, text = icon.TriangleAlert.SVG(), t.Danger, "Download failed: "+d.Err.Error()
+			glyph, color, text = icon.TriangleAlert.SVG(), style.Palette.Danger, "Download failed: "+d.Err.Error()
 		}
-		ui.Icon(c, glyph).Size(14, 14).TextColor(color).Shrink(0)
-		ui.Text(c, text).FontSize(12).SingleLine().Ellipsis("…").Shrink(1)
-		ui.Box(c).Grow(1)
+		ui.Icon(glyph).Size(14, 14).Style(style.TextColor(color), style.NoShrink(true))
+		ui.Text(text).Style(style.FontSize(12), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1))
+		ui.Box().Style(style.Grow(1))
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if d.Err == nil {
-			if button.Button(c, button.ButtonProps{Variant: button.ButtonGhost, LabelKey: "Show in folder",
-				Children: func() { ui.Text(c, "Show in folder") }}).Clicked() {
+			if button.Button(button.ButtonProps{Variant: button.ButtonGhost, LabelKey: "Show in folder",
+				Children: func() { ui.Text("Show in folder") }}).Clicked() {
 				go mygo.Shell.ShowItemInFolder(d.Path)
 			}
 		}
-		if button.Button(c, button.ButtonProps{Label: "Dismiss", Variant: button.ButtonGhost, Size: button.ButtonSm,
-			Children: func() { ui.Icon(c, icon.X.SVG()).Size(14, 14).TextColor(t.Text) }}).Width(28).PaddingX(0).Clicked() {
+		if button.Button(button.ButtonProps{Label: "Dismiss", Variant: button.ButtonGhost, Size: button.ButtonSm,
+			Children: func() { ui.Icon(icon.X.SVG()).Size(14, 14).Style(style.TextColor(style.Palette.Text)) }}).Width(28).PaddingX(0).Clicked() {
 			pg.downloaded = nil
 		}
 	})
 }
 
-func errorBanner(c *ui.Context, text string) {
-	t := c.Theme()
-	ui.Row(c).Padding(6, 12).Gap(8).AlignItems(ui.Center).Background(t.Surface).BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
-		ui.Icon(c, icon.TriangleAlert.SVG()).Size(14, 14).TextColor(t.Danger)
-		ui.Text(c, text).FontSize(12)
+func errorBanner(text string) {
+	ui.Row().Style(style.Padding(6, 12), style.Gap(8), style.Align(style.Center), style.Background(style.Palette.Surface), style.BorderColor(style.Palette.Border), style.BorderWidth(0, 0, 1, 0)).Children(func() {
+		ui.Icon(icon.TriangleAlert.SVG()).Size(14, 14).Style(style.TextColor(style.Palette.Danger))
+		ui.Text(text).Style(style.FontSize(12))
 	})
 }
 

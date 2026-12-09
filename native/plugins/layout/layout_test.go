@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/cunninghamcard-bit/acard-ui/icon"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/cunninghamcard-bit/attention/native/plugins/appearance"
@@ -16,7 +17,7 @@ func TestPanelStateRoundTrips(t *testing.T) {
 	sl := slots.New(nil)
 	var got string
 	off := sl.RegisterPanel(slots.Panel{ID: "search", Title: "search", Icon: icon.Search.SVG(), Dock: slots.Sidebar,
-		View:    func(c *ui.Context, _ slots.PanelProps) { ui.Text(c, "body") },
+		View:    func(_ slots.PanelProps) { ui.Text("body") },
 		State:   func() json.RawMessage { data, _ := json.Marshal(got + "-saved"); return data },
 		Restore: func(st json.RawMessage) { got = string(st) },
 	})
@@ -46,9 +47,9 @@ func TestStatusIsTheCentersFooter(t *testing.T) {
 	sl := slots.New(nil)
 	app := appearance.New(settings.New(nil, sl), t.TempDir(), func(f func()) { f() })
 	app.IsDark = func() bool { return false }
-	t.Cleanup(sl.SetCenter(func(c *ui.Context) { ui.Box(c).Grow(1).FillWidth().Label("center:body") }))
-	t.Cleanup(sl.SetChrome(slots.Chrome{Status: func(c *ui.Context) {
-		ui.Text(c, "12:3").FontSize(12).SingleLine().Shrink(0)
+	t.Cleanup(sl.SetCenter(func() { ui.Box().Style(style.Grow(1), style.Width(style.Fill)).Label("center:body") }))
+	t.Cleanup(sl.SetChrome(slots.Chrome{Status: func() {
+		ui.Text("12:3").Style(style.FontSize(12), style.SingleLine(true), style.NoShrink(true))
 	}}))
 	l := New(nil, sl, app)
 	tt := ui.NewTester(l.View, 1000, 700)
@@ -91,7 +92,7 @@ func TestTheTreeOutweighsTheSections(t *testing.T) {
 		body := p.id + ":body"
 		t.Cleanup(sl.RegisterPanel(slots.Panel{ID: p.id, Title: p.title, Icon: icon.Folder.SVG(),
 			Dock: slots.Context, Weight: p.weight,
-			View: func(c *ui.Context, _ slots.PanelProps) { ui.Box(c).Grow(1).FillWidth().Label(body) }}))
+			View: func(_ slots.PanelProps) { ui.Box().Style(style.Grow(1), style.Width(style.Fill)).Label(body) }}))
 	}
 	l := New(nil, sl, app)
 	l.RevealPanel("file-explorer")

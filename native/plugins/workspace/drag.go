@@ -3,6 +3,7 @@ package workspace
 import (
 	"slices"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	aui "github.com/cunninghamcard-bit/attention/native/ui"
@@ -82,20 +83,20 @@ func (ws *Workspace) dropOn(from, target *pane, side string) {
 }
 
 // dropOverlay shows where a tab dragged over a w×h body would land.
-func dropOverlay(c *ui.Context, side string, w, h float32) {
-	k := aui.TokensOf(c)
-	o := ui.Box(c).Absolute().Background(k.FillAccent).BorderWidth(2, 2, 2, 2).BorderColor(k.AccentBorder)
+func dropOverlay(side string, w, h float32) {
+	k := aui.TokensOf()
+	o := ui.Box().Style(s.Position(s.Absolute), s.Background(k.FillAccent), s.BorderColor(k.AccentBorder), s.BorderWidth(2, 2, 2, 2))
 	third := func(v float32) float32 { return max(v/3, 40) }
 	switch side {
 	case "left":
-		o.Left(0).Top(0).Width(third(w)).Height(h)
+		o.Style(s.Left(0), s.Top(0), s.Width(third(w)), s.Height(h))
 	case "right":
-		o.Left(w - third(w)).Top(0).Width(third(w)).Height(h)
+		o.Style(s.Left(w-third(w)), s.Top(0), s.Width(third(w)), s.Height(h))
 	case "top":
-		o.Left(0).Top(0).Width(w).Height(third(h))
+		o.Style(s.Left(0), s.Top(0), s.Width(w), s.Height(third(h)))
 	case "bottom":
-		o.Left(0).Top(h - third(h)).Width(w).Height(third(h))
+		o.Style(s.Left(0), s.Top(h-third(h)), s.Width(w), s.Height(third(h)))
 	default:
-		o.Left(0).Top(0).Width(w).Height(h)
+		o.Style(s.Left(0), s.Top(0), s.Width(w), s.Height(h))
 	}
 }

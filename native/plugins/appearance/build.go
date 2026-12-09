@@ -114,6 +114,10 @@ func buildMarkdown(k *aui.Tokens, ed *editor.Theme, s Settings, d density) *mark
 	if size <= 0 {
 		size = 14.5
 	}
+	cc := &markdown.CodeColors{Text: ed.Text}
+	for i, ts := range ed.Tokens {
+		cc.Tokens[i] = markdown.TokenStyle{Color: ts.Color, Italic: ts.Italic, Bold: ts.Bold}
+	}
 	return &markdown.Theme{
 		FontSize:            size,
 		Font:                s.TextFont,
@@ -143,7 +147,7 @@ func buildMarkdown(k *aui.Tokens, ed *editor.Theme, s Settings, d density) *mark
 		QuoteBarWidth:       3,
 		CodeBlockRadius:     6,
 		CodeBlockPadding:    0.9,
-		CodeColors:          ed,
+		CodeColors:          cc,
 	}
 }
 

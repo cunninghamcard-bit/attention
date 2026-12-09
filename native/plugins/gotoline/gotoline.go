@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/arcships/rutis/go/rutis"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/cunninghamcard-bit/attention/native/plugins/actions"
@@ -60,12 +61,12 @@ func Source(tt *tabtypes.Registry, ws *workspace.Workspace) slots.PaletteSource 
 	return slots.PaletteSource{
 		ID: ID, Placeholder: "Go to line (line or line:column)…",
 		Submit: func(query string) bool { return submit(tt, ws, query) },
-		Footer: func(c *ui.Context, _ string) {
+		Footer: func(_ string) {
 			hint := "No text file is active"
 			if _, cur, lines, ok := active(tt, ws); ok {
 				hint = "Current line " + strconv.Itoa(cur) + " of " + strconv.Itoa(lines)
 			}
-			ui.Text(c, hint).TextColor(c.Theme().TextMuted).FontSize(12).Padding(6, 8)
+			ui.Text(hint).Style(style.TextColor(style.Palette.TextMuted), style.FontSize(12), style.Padding(6, 8))
 		},
 	}
 }

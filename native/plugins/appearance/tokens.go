@@ -1,7 +1,7 @@
 package appearance
 
 import (
-	"github.com/egoist/mygo/ui"
+	s "github.com/egoist/mygo/style"
 
 	aui "github.com/cunninghamcard-bit/attention/native/ui"
 )
@@ -35,7 +35,8 @@ func tokens(t Theme, d density) *aui.Tokens {
 		subtle = legible(subtle, text, page, subtleHairlineFloor)
 	}
 	muted := t.pick("darker_black", "one_bg3")
-	black := ui.RGBA(0, 0, 0, 1)
+	black := s.RGBA(0, 0, 0, 1)
+	// TODO(mygo 1.0): .Alpha is not in 1.0: see docs/ui/migration.md
 	k := &aui.Tokens{
 		BgWindow: t.pick("black", "darker_black"), BgPage: t.color("black"), BgRaised: t.pick("black", "one_bg"),
 		BgOverlay: t.pick("black", "black2"), BgField: t.pick("darker_black", "one_bg2"), BgInverse: text,

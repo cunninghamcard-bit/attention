@@ -7,6 +7,7 @@ import (
 
 	"github.com/cunninghamcard-bit/acard-ui/components/popover"
 	"github.com/cunninghamcard-bit/acard-ui/icon"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/cunninghamcard-bit/attention/native/plugins/slots"
@@ -112,7 +113,7 @@ func (v *viewer) suggestions(input string) []suggestion {
 // the highlighted one, a click opens one. It hangs from bar, the column
 // around field, which a press on the field does not click, so the press
 // that gives the field the caret does not toggle the popover shut.
-func (v *viewer) suggestPanel(c *ui.Context, pg *page, bar, field ui.Element, open func(url string)) {
+func (v *viewer) suggestPanel(pg *page, bar, field ui.Element, open func(url string)) {
 	if !pg.suggesting {
 		return
 	}
@@ -138,16 +139,16 @@ func (v *viewer) suggestPanel(c *ui.Context, pg *page, bar, field ui.Element, op
 		return true
 	})
 	w := bar.Bounds().W
-	popover.Popover(c, bar, &pg.suggesting, popover.PopoverProps{Label: "Suggestions",
+	popover.Popover(bar, &pg.suggesting, popover.PopoverProps{Label: "Suggestions",
 		Panel: func(panel ui.Element) ui.Element { return panel.Width(w).MinWidth(w).MaxWidth(w).Padding(5) },
 		Content: func() {
-			ui.Column(c).FillWidth().Gap(1).Children(func() {
+			ui.Column().Style(style.Width(style.Fill), style.Gap(1)).Children(func() {
 				for i, s := range list {
 					label, detail := s.url, ""
 					if s.title != "" {
 						label, detail = s.title, s.url
 					}
-					aui.CommandRow(c, aui.CommandRowProps{Key: "suggest:" + s.kind + s.url, Label: label, Detail: detail,
+					aui.CommandRow(aui.CommandRowProps{Key: "suggest:" + s.kind + s.url, Label: label, Detail: detail,
 						Icon: s.icon(), Selected: i == pg.selected, OnClick: func() { open(s.url) }})
 				}
 			})

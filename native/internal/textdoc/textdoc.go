@@ -16,6 +16,7 @@ import (
 
 	"github.com/cunninghamcard-bit/acard-ui/components/popover"
 	"github.com/cunninghamcard-bit/acard-ui/icon"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
@@ -212,18 +213,18 @@ type Doc struct {
 // Placeholder draws what stands in for the text, and reports whether it
 // drew one: the error, a binary or too large file, a file never read and
 // gone, or loading.
-func (d *Doc) Placeholder(c *ui.Context) bool {
+func (d *Doc) Placeholder() bool {
 	switch {
 	case d.Err != "":
-		Centered(c, d.Err)
+		Centered(d.Err)
 	case d.File.Binary:
-		Centered(c, "This is a binary file and is not shown.")
+		Centered("This is a binary file and is not shown.")
 	case d.File.TooLarge:
-		Centered(c, fmt.Sprintf("This file is %s, larger than the %s shown.", Size(d.File.Size), Size(MaxBytes)))
+		Centered(fmt.Sprintf("This file is %s, larger than the %s shown.", Size(d.File.Size), Size(MaxBytes)))
 	case d.Ed == nil && d.Gone:
-		Centered(c, "This file does not exist.")
+		Centered("This file does not exist.")
 	case d.Ed == nil:
-		Centered(c, "Loading…")
+		Centered("Loading…")
 	default:
 		return false
 	}
@@ -231,12 +232,12 @@ func (d *Doc) Placeholder(c *ui.Context) bool {
 }
 
 // View draws the document's read-only editor in th, as s sets it.
-func (d *Doc) View(c *ui.Context, id int, th *editor.Theme, s appearance.Settings) {
+func (d *Doc) View(id int, th *editor.Theme, s appearance.Settings) {
 	if d == nil || d.Ed == nil {
 		return
 	}
 	d.Ed.Theme = th
-	d.Ed.Font = ui.Font{Family: s.EffectiveMonoFont(), Size: s.EffectiveEditorFontSize()}
+	d.Ed.Font = editor.Font{Family: s.EffectiveMonoFont(), Size: s.EffectiveEditorFontSize()}
 	d.Ed.LineHeight = s.EffectiveLineHeight()
 	d.Ed.TabSize = d.EffectiveTabSize(s)
 	d.Ed.SoftWrap = d.EffectiveWrap(s)
@@ -246,8 +247,7 @@ func (d *Doc) View(c *ui.Context, id int, th *editor.Theme, s appearance.Setting
 		d.Ed.LineNumbers = editor.LineNumbersOff
 	}
 	d.Ed.NoIndentGuides = !s.ShowGuides
-	c.Key(fmt.Sprintf("ed-%d", id))
-	editor.View(c, d.Ed).Grow(1).Fill()
+	editor.View(d.Ed).Key(fmt.Sprintf("ed-%d", id)).Style(style.Grow(1), style.Width(style.Fill), style.Height(style.Fill))
 }
 
 // Selection is the selected text and its lines, false with nothing
@@ -279,23 +279,23 @@ func (d *Doc) Lines() (cur, lines int, ok bool) {
 }
 
 // Cursor draws the caret's line and column in the status bar.
-func (d *Doc) Cursor(c *ui.Context) {
+func (d *Doc) Cursor() {
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if d.Ed != nil {
 		pos := d.Ed.CursorPos()
-		ui.Text(c, fmt.Sprintf("%d:%d", pos.Line+1, pos.Col+1)).FontSize(12).TextColor(c.Theme().TextMuted).
-			SingleLine().Shrink(0)
+		ui.Textf("%d:%d", pos.Line+1, pos.Col+1).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.SingleLine(true), style.NoShrink(true))
 	}
 }
 
 // Language draws the text's language in the status bar.
-func (d *Doc) Language(c *ui.Context) {
+func (d *Doc) Language() {
 	lang := "Plain Text"
 	if d.Ed != nil {
 		if l := d.Ed.Buffer.Language(); l != nil {
 			lang = l.Name
 		}
 	}
-	ui.Text(c, lang).FontSize(12).TextColor(c.Theme().TextMuted).SingleLine().Shrink(0)
+	ui.Text(lang).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.SingleLine(true), style.NoShrink(true))
 }
 
 // EffectiveTabSize returns the tab's override if set, else s.EffectiveTabSize().
@@ -357,112 +357,112 @@ func (d *Doc) SetLanguage(lang *editor.Language) {
 
 // StatusControls draws interactive status bar controls for cursor, tab size,
 // word wrap, and language mode.
-func (d *Doc) StatusControls(c *ui.Context, id int, s appearance.Settings) {
+func (d *Doc) StatusControls(id int, s appearance.Settings) {
 	if d == nil || d.Ed == nil {
 		return
 	}
-	d.Cursor(c)
-	t := c.Theme()
+	d.Cursor()
+
 	// The bar is one compact row under the editor's card: each label is a
 	// single line that keeps its width, and the controls keep a narrow
 	// padding and gap, so the four of them fit the row instead of wrapping
 	// into two.
-	tabBtn := ui.Row(c).Key(fmt.Sprintf("status-tab-%d", id)).Padding(2, 4).Radius(4).Cursor(ui.CursorPointer).Shrink(0)
-	if tabBtn.Hovered() {
-		tabBtn.Background(t.SurfaceHover)
-	}
+	tabBtn := ui.Row().Key(fmt.Sprintf("status-tab-%d", id)).Style(
+		style.Padding(2, 4), style.Radius(4), style.Cursor(style.CursorPointer), style.NoShrink(true),
+		style.Hover(style.Background(style.Palette.SurfaceHover)),
+	)
 	tabBtn.Children(func() {
-		ui.Text(c, fmt.Sprintf("Spaces: %d", d.EffectiveTabSize(s))).FontSize(12).TextColor(t.TextMuted).SingleLine().Shrink(0)
+		ui.Textf("Spaces: %d", d.EffectiveTabSize(s)).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.SingleLine(true), style.NoShrink(true))
 	})
-	if tabBtn.Clicked() {
+	tabBtn.OnClick(func() {
 		d.CycleTabSize(s)
-	}
+	})
 	tabBtn.ContextMenu(func(menu *ui.Menu) {
 		for _, n := range []int{2, 4, 8} {
-			if menu.Item(fmt.Sprintf("Spaces: %d", n)).Chosen() {
+			n := n
+			menu.Item(fmt.Sprintf("Spaces: %d", n)).OnClick(func() {
 				d.SetTabSize(n)
-			}
+			})
 		}
 		menu.Separator()
-		if menu.Item(fmt.Sprintf("Use default (%d)", s.EffectiveTabSize())).Chosen() {
+		menu.Item(fmt.Sprintf("Use default (%d)", s.EffectiveTabSize())).OnClick(func() {
 			d.SetTabSize(0)
-		}
+		})
 	})
 
 	wrapLabel := "Wrap: Off"
 	if d.EffectiveWrap(s) {
 		wrapLabel = "Wrap: On"
 	}
-	wrapBtn := ui.Row(c).Key(fmt.Sprintf("status-wrap-%d", id)).Padding(2, 4).Radius(4).Cursor(ui.CursorPointer).Shrink(0)
-	if wrapBtn.Hovered() {
-		wrapBtn.Background(t.SurfaceHover)
-	}
+	wrapBtn := ui.Row().Key(fmt.Sprintf("status-wrap-%d", id)).Style(
+		style.Padding(2, 4), style.Radius(4), style.Cursor(style.CursorPointer), style.NoShrink(true),
+		style.Hover(style.Background(style.Palette.SurfaceHover)),
+	)
 	wrapBtn.Children(func() {
-		ui.Text(c, wrapLabel).FontSize(12).TextColor(t.TextMuted).SingleLine().Shrink(0)
+		ui.Text(wrapLabel).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.SingleLine(true), style.NoShrink(true))
 	})
-	if wrapBtn.Clicked() {
+	wrapBtn.OnClick(func() {
 		d.ToggleWrap(s)
-	}
+	})
 
 	curLang := "Plain Text"
 	if l := d.Ed.Buffer.Language(); l != nil {
 		curLang = l.Name
 	}
-	// The chevron is what says the label opens something: without it the
-	// language reads as another static reading of the bar, like the cursor
-	// beside it.
-	langTrigger := ui.Row(c).Key(fmt.Sprintf("status-lang-%d", id)).Padding(2, 4).Radius(4).Gap(3).
-		AlignItems(ui.Center).Cursor(ui.CursorPointer).Shrink(0)
-	if langTrigger.Hovered() {
-		langTrigger.Background(t.SurfaceHover)
-	}
+	langTrigger := ui.Row().Key(fmt.Sprintf("status-lang-%d", id)).Style(
+		style.Padding(2, 4), style.Radius(4), style.Gap(3), style.Align(style.Center), style.Cursor(style.CursorPointer), style.NoShrink(true),
+		style.Hover(style.Background(style.Palette.SurfaceHover)),
+	)
 	langTrigger.Children(func() {
-		ui.Text(c, curLang).FontSize(12).TextColor(t.TextMuted).SingleLine().Shrink(0)
-		ui.Icon(c, icon.ChevronDown.SVG()).Size(11, 11).TextColor(t.TextMuted).Shrink(0)
+		ui.Text(curLang).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.SingleLine(true), style.NoShrink(true))
+		ui.Icon(icon.ChevronDown.SVG()).Style(style.Width(11), style.Height(11), style.TextColor(style.Palette.TextMuted), style.NoShrink(true))
 	})
-	// Popover toggles d.langOpen on a press on the trigger itself (Radix's
-	// PopoverTrigger), so a toggle here would close what it just opened.
-	popover.Popover(c.Key(fmt.Sprintf("status-lang-pop-%d", id)), langTrigger, &d.langOpen, popover.PopoverProps{
+	langOpen := ui.NewSignal(d.langOpen)
+	ui.Effect(func() { d.langOpen = langOpen.Get() })
+	popover.Popover(langTrigger, langOpen, popover.PopoverProps{
 		Label: "Language mode",
 		Side:  popover.PopoverTop,
 		Align: popover.PopoverEnd,
-		Panel: func(panel ui.Element) ui.Element { return panel.Width(180).Padding(4) },
+		Panel: func(panel ui.Element) ui.Element { return panel.Style(style.Width(180), style.Padding(4)) },
 		Content: func() {
-			d.languagePicker(c, curLang)
+			d.languagePicker(curLang, langOpen)
 		},
-	})
+	}).Key(fmt.Sprintf("status-lang-pop-%d", id))
 }
 
-func (d *Doc) languagePicker(c *ui.Context, curLang string) {
-	t := c.Theme()
+func (d *Doc) languagePicker(curLang string, langOpen *ui.Signal[bool]) {
 	langs := append([]*editor.Language(nil), editor.Languages()...)
 	sort.Slice(langs, func(i, j int) bool { return langs[i].Name < langs[j].Name })
-	ui.List(c, nil, len(langs)+1, func(i int) {
-		name := "Plain Text"
-		var lang *editor.Language
-		if i > 0 {
-			lang = langs[i-1]
-			name = lang.Name
-		}
-		active := name == curLang
-		item := ui.Row(c).Key("lang:"+name).FillWidth().Padding(5, 8).Radius(5).Cursor(ui.CursorPointer)
-		if active {
-			item.Background(t.Surface)
-		} else if item.Hovered() {
-			item.Background(t.SurfaceHover)
-		}
-		item.Children(func() {
-			color := t.Text
-			if active {
-				color = t.Accent
+	ui.ScrollView().Style(style.Width(style.Fill), style.Height(240)).Children(func() {
+		ui.Column().Style(style.Width(style.Fill)).Children(func() {
+			for i := 0; i <= len(langs); i++ {
+				name := "Plain Text"
+				var lang *editor.Language
+				if i > 0 {
+					lang = langs[i-1]
+					name = lang.Name
+				}
+				active := name == curLang
+				attrs := []style.Attr{style.Width(style.Fill), style.Padding(5, 8), style.Radius(5), style.Cursor(style.CursorPointer)}
+				if active {
+					attrs = append(attrs, style.Background(style.Palette.Surface))
+				} else {
+					attrs = append(attrs, style.Hover(style.Background(style.Palette.SurfaceHover)))
+				}
+				l := lang
+				ui.Row().Key("lang:"+name).Style(attrs...).OnClick(func() {
+					d.SetLanguage(l)
+					langOpen.Set(false)
+				}).Children(func() {
+					color := style.Palette.Text
+					if active {
+						color = style.Palette.Accent
+					}
+					ui.Text(name).Style(style.FontSize(12), style.TextColor(color))
+				})
 			}
-			ui.Text(c, name).FontSize(12).TextColor(color)
 		})
-		if item.Clicked() {
-			d.SetLanguage(lang)
-			d.langOpen = false
-		}
-	}).FillWidth().Height(240)
+	})
 }
 
 // setText puts the file's text in the tab, keeping the first visible line
@@ -552,9 +552,9 @@ func (d *Doc) applyNav() {
 }
 
 // Centered draws a muted message in the middle of the tab.
-func Centered(c *ui.Context, text string) {
-	ui.Column(c).Grow(1).Fill().Center().Children(func() {
-		ui.Text(c, text).TextColor(c.Theme().TextMuted)
+func Centered(text string) {
+	ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+		ui.Text(text).Style(style.TextColor(style.Palette.TextMuted))
 	})
 }
 
